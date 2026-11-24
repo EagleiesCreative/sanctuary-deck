@@ -1,0 +1,269 @@
+/* ------------------------------------------------------------------
+   Stagecast base: macOS dark system look, shared by the operator
+   window and the Preferences window. Small controls (22–28px),
+   system font, system colors. Blue for selection, red only for live.
+------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+
+  --bg: #1e1e1e; /* window background */
+  --surface: #262628; /* sidebar, bars */
+  --raised: #2a2a2c; /* toolbar */
+  --bin: #232325; /* media bin */
+  --hover: rgba(255, 255, 255, 0.06);
+  --fill: rgba(255, 255, 255, 0.08); /* control fill */
+  --fill-strong: rgba(255, 255, 255, 0.14);
+  --border: rgba(255, 255, 255, 0.08);
+  --seam: #000;
+
+  --text: rgba(255, 255, 255, 0.88);
+  --muted: rgba(255, 255, 255, 0.56);
+  --faint: rgba(255, 255, 255, 0.42);
+
+  --accent: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.22);
+  --on-accent: #ffffff;
+  --live: #ff453a;
+  --ok: #30d158;
+
+  --radius: 6px;
+  --radius-lg: 8px;
+  --ease: 120ms ease-out;
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  cursor: default;
+  user-select: none;
+}
+input,
+textarea {
+  user-select: text;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+.i {
+  display: block;
+  flex: none;
+}
+.muted {
+  color: var(--muted);
+}
+.faint {
+  color: var(--faint);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 0;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* ---------- push buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  background: var(--fill-strong);
+  border: 0;
+  border-radius: 5px;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background var(--ease), color var(--ease);
+}
+.btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.btn:active {
+  background: rgba(255, 255, 255, 0.24);
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 500;
+}
+.btn.primary:hover {
+  filter: brightness(1.1);
+}
+.btn.quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.btn.quiet:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.btn.danger {
+  background: rgba(255, 69, 58, 0.16);
+  color: #ff6961;
+}
+.btn.icon {
+  width: 26px;
+  padding: 0;
+}
+.btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+.btn[disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ---------- fields ---------- */
+input,
+select,
+textarea {
+  width: 100%;
+  height: 22px;
+  padding: 0 7px;
+  background: var(--fill);
+  border: 0;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);
+}
+textarea {
+  height: auto;
+  padding: 10px 12px;
+  resize: none;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+input[type="color"] {
+  width: 30px;
+  padding: 2px;
+}
+input[type="range"] {
+  height: 16px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
+input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  box-shadow: none;
+  accent-color: var(--accent);
+}
+input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+label.inline input[type="number"] {
+  width: 56px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hint {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* ---------- segmented control ---------- */
+.seg {
+  display: flex;
+  gap: 0;
+  padding: 2px;
+  background: var(--fill);
+  border-radius: 7px;
+}
+.seg button {
+  flex: 1;
+  height: 20px;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: rgba(255, 255, 255, 0.72);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background var(--ease), color var(--ease);
+}
+.seg button:hover {
+  color: #fff;
+}
+.seg button[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-weight: 500;
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

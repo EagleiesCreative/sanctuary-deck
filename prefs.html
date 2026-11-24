@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Preferences</title>
+  </head>
+  <body>
+    <div id="prefs">
+      <nav class="prefs-nav seg-vertical" role="tablist" aria-label="Preferences">
+        <button role="tab" data-pane="general" aria-selected="true"><span data-icon="type" data-size="15"></span>Text</button>
+        <button role="tab" data-pane="displays" aria-selected="false"><span data-icon="monitor" data-size="15"></span>Displays</button>
+        <button role="tab" data-pane="audio" aria-selected="false"><span data-icon="music" data-size="15"></span>Audio</button>
+        <button role="tab" data-pane="library" aria-selected="false"><span data-icon="layers" data-size="15"></span>Library</button>
+        <button role="tab" data-pane="remote" aria-selected="false"><span data-icon="phone" data-size="15"></span>Remote</button>
+      </nav>
+
+      <main class="prefs-body">
+        <!-- ============ text defaults ============ -->
+        <section id="pane-general" class="pane" role="tabpanel">
+          <h1>Text</h1>
+          <p class="hint">The default look for every presentation. Any presentation can override this in its own editor.</p>
+
+          <div class="sample" id="sample"><span id="sample-text">Amazing grace, how sweet the sound</span></div>
+
+          <div class="form">
+            <label>Font
+              <select id="th-font">
+                <option value="Segoe UI, Arial, sans-serif">Segoe UI</option>
+                <option value="Helvetica Neue, Helvetica, Arial, sans-serif">Helvetica Neue</option>
+                <option value="Avenir Next, Avenir, sans-serif">Avenir Next</option>
+                <option value="Georgia, serif">Georgia</option>
+                <option value="Times New Roman, serif">Times New Roman</option>
+                <option value="Impact, Arial Black, sans-serif">Impact</option>
+                <option value="Menlo, Consolas, monospace">Menlo / Consolas</option>
+              </select>
+            </label>
+            <label>Maximum size
+              <input id="th-size" type="range" min="4" max="30" step="0.5" />
+            </label>
+            <div class="row wrap">
+              <div class="seg" role="group" aria-label="Alignment">
+                <button type="button" data-align="left" aria-selected="false" title="Align left"><span data-icon="alignleft" data-size="14"></span></button>
+                <button type="button" data-align="center" aria-selected="false" title="Align centre"><span data-icon="aligncenter" data-size="14"></span></button>
+                <button type="button" data-align="right" aria-selected="false" title="Align right"><span data-icon="alignright" data-size="14"></span></button>
+              </div>
+              <button type="button" id="th-bold" class="btn icon" title="Bold" aria-pressed="false"><b>B</b></button>
+              <button type="button" id="th-italic" class="btn icon" title="Italic" aria-pressed="false"><i>I</i></button>
+              <button type="button" id="th-upper" class="btn icon" title="All caps" aria-pressed="false">Aa</button>
+              <label class="inline">Colour <input id="th-color" type="color" /></label>
+              <label class="inline"><input id="th-shadow" type="checkbox" /> Shadow</label>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============ displays ============ -->
+        <section id="pane-displays" class="pane" role="tabpanel" hidden>
+          <h1>Displays</h1>
+          <p class="hint">
+            Choose what each screen shows. <b>Audience</b> shows slides, <b>Stage</b> shows the current and next slide with the timer,
+            <b>Stream</b> shows the lower third on the key colour. <b>Key</b> outputs show only the lyrics, for keying in vMix.
+          </p>
+          <div id="outputs" class="outputs"></div>
+          <div class="row">
+            <button id="btn-refresh-outputs" class="btn">Refresh</button>
+            <button id="btn-close-outputs" class="btn">Turn all off</button>
+          </div>
+          <h2>Keying</h2>
+          <div class="key-row">
+            <label for="key-preset">Key colour</label>
+            <select id="key-preset">
+              <option value="#00b140">Green</option>
+              <option value="#0047bb">Blue</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <input id="key-color" type="color" aria-label="Custom key colour" />
+          </div>
+          <p class="hint">
+            Used behind <b>Key (colour)</b> and <b>Stream</b>. In vMix, add the output with Desktop Capture and key it with Colour Key
+            set to this colour. <b>Key (black)</b> is for Luma Key. Pick a colour that isn't used in your lyrics.
+          </p>
+          <h2>Stage display</h2>
+          <div class="key-row">
+            <label for="stage-layout">Layout</label>
+            <select id="stage-layout"></select>
+          </div>
+          <p class="hint">What the band's stage screen shows. Every Stage output uses it, and it changes at once.</p>
+          <h2>Transitions</h2>
+          <div class="key-row">
+            <label for="transition">Slides and media</label>
+            <select id="transition"></select>
+          </div>
+          <p class="hint">How slides, backgrounds, media and Blackout change on the outputs and NDI.</p>
+          <p class="hint">Windowed puts the output in a normal window so you can test on one screen. Press Esc in an output window to close it.</p>
+          <h2>NDI</h2>
+          <label class="check ndi-check"><input id="ndi-on" type="checkbox" /> Send NDI</label>
+          <p class="hint">
+            Sources <b>Stagecast Lyrics</b> and <b>Stagecast Lower Third</b>, 1080p with a transparent background. In vMix, add them
+            with Add Input ▸ NDI; no key is needed.
+          </p>
+          <p id="ndi-status" class="hint"></p>
+          <p class="hint ndi-legal">NDI® is a registered trademark of Vizrt NDI AB.</p>
+        </section>
+        <!-- ============ audio ============ -->
+        <section id="pane-audio" class="pane" role="tabpanel" hidden>
+          <h1>Audio</h1>
+          <p class="hint">Walk-in music, slide audio and audio playlist items play through this output, e.g. the interface that feeds the sound desk.</p>
+          <div class="key-row">
+            <label for="audio-device">Output device</label>
+            <select id="audio-device"></select>
+            <button id="audio-refresh" class="btn" type="button">Refresh</button>
+          </div>
+          <p id="audio-note" class="hint"></p>
+          <p class="hint">Video sound (the media layer and video backgrounds) plays through this output too.</p>
+        </section>
+
+        <!-- ============ shared library folder ============ -->
+        <section id="pane-library" class="pane" role="tabpanel" hidden>
+          <h1>Shared Library</h1>
+          <p class="hint">
+            Share songs, services and the text look with the rest of the team. Put a folder in Google Drive, Dropbox or OneDrive
+            (or on a shared drive), then choose the same folder on every computer. Stagecast picks up other people's changes within
+            a few seconds.
+          </p>
+          <div class="key-row">
+            <label>Shared folder</label>
+            <span id="lib-folder" class="lib-folder faint">Not shared — this computer only</span>
+          </div>
+          <div class="key-row">
+            <label></label>
+            <button id="lib-choose" class="btn" type="button">Choose…</button>
+            <button id="lib-stop" class="btn" type="button" hidden>Stop sharing</button>
+          </div>
+          <p class="hint">Music playlists, overlays, macros and every setting stay on each computer.</p>
+
+          <h2>Media folder</h2>
+          <p class="hint">
+            Pictures, videos and audio are too big for the shared library, so they live in a team folder instead, e.g.
+            <b>Stagecast Media</b> in Google Drive. Choose that folder on every computer. Anything you import is copied
+            into it, and a song from another computer finds its pictures there by file name.
+          </p>
+          <div class="key-row">
+            <label>Media folder</label>
+            <span id="media-folder" class="lib-folder faint">None — media stays where it is</span>
+          </div>
+          <div class="key-row">
+            <label></label>
+            <button id="media-choose" class="btn" type="button">Choose…</button>
+            <button id="media-clear" class="btn" type="button" hidden>Clear</button>
+            <button id="media-gather" class="btn" type="button" hidden title="Copies the pictures, videos and audio this computer's songs use into the media folder, once">Copy this computer's media into it</button>
+          </div>
+
+          <h2>Good to know</h2>
+          <p class="hint">If two people change the same song at the same time, both versions are kept and Stagecast asks which to use. Nothing is overwritten silently.</p>
+          <p class="hint">With Google Drive for Desktop, set the booth computer to <b>Mirror files</b> so the library is always on its disk.</p>
+        </section>
+
+        <!-- ============ phone remote ============ -->
+        <section id="pane-remote" class="pane" role="tabpanel" hidden>
+          <h1>Phone Remote</h1>
+          <p class="hint">
+            Control slides from a phone on the same Wi-Fi as this computer. The first time, your computer may ask to allow incoming
+            connections; allow it. On Windows, the network should be set to <b>Private</b>.
+          </p>
+          <label class="check rm-check"><input id="rm-on" type="checkbox" /> Allow phone remote</label>
+          <div id="rm-box" class="rm-box" hidden>
+            <div id="rm-qr" class="rm-qr" aria-label="QR code for the phone remote"></div>
+            <div class="rm-info">
+              <p class="hint">Scan with the phone camera. Or open this address and enter the PIN:</p>
+              <div id="rm-url" class="rm-url"></div>
+              <div class="row">
+                <span>PIN <b id="rm-pin" class="rm-pin"></b></span>
+                <button id="rm-new-pin" class="btn" title="Choose a new PIN; connected phones must scan again">New PIN</button>
+              </div>
+              <span id="rm-clients" class="hint"></span>
+              <p id="rm-other" class="hint" hidden></p>
+            </div>
+          </div>
+          <p id="rm-err" class="hint rm-err" hidden></p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/prefs.ts"></script>
+  </body>
+</html>

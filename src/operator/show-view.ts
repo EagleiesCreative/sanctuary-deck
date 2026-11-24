@@ -1,0 +1,224 @@
+import { icon } from "../shared/icons";
+import { firstLine } from "../shared/remote";
+import { VALIGN } from "../shared/render";
+import { type Song, type Background, type Theme, DEFAULT_THEME, type BoxFrame, type OutputInfo } from "../shared/types";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { buildFrame } from "./frame";
+import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths } from "./state";
+import { $, plural, SVG, esc, tagColor } from "./dom";
+
+// ---------------------------------------------------------------- rendering
+
+export function renderNow(nextText = buildFrame().nextText): void {
+  const song = liveSong();
+  const slide = song?.slides[live.slide];
+  // What Space brings up next, so the operator is never surprised.
+  const nextLine = slide ? firstLine(nextText) : "";
+  $("live-next").textContent = nextLine ? `Next: ${nextLine}` : "";
+  $("live-next").hidden = !nextLine;
+  if (song && slide) {
+    $("live-title").textContent = song.title;
+    $("live-sub").textContent = song.kind === "media" ? "Media" : song.kind === "audio" ? "Audio" : `${slide.label} · slide ${live.slide + 1} of ${song.slides.length}`;
+  } else {
+    $("live-title").textContent = "Nothing live";
+    $("live-sub").textContent = "";
+  }
+  $("live-dot").classList.toggle("on", !!slide);
+  $("preview-label").textContent = live.blackout ? "Blackout" : live.clearText ? "Text hidden" : "";
+  const items = lib.playlist.filter((p) => p.songId).length;
+  $("pl-sub").textContent = `${plural(items, "item")}${song ? ` · ${song.title} is live` : ""}`;
+}
+
+export function renderToggles(): void {
+  $("btn-blackout").setAttribute("aria-pressed", String(live.blackout));
+  $("btn-clear").setAttribute("aria-selected", String(live.clearText));
+  $("lt-toggle").setAttribute("aria-pressed", String(ui.lowerThird.visible));
+  $("lt-toggle").textContent = ui.lowerThird.visible ? "Hide" : "Show";
+}
+
+function kindIcon(song: Song | undefined): string {
+  if (song?.kind === "scripture") return icon("book", 13);
+  if (song?.kind === "media") return icon(song.bg?.kind === "video" ? "film" : "image", 13);
+  if (song?.kind === "audio") return icon("play", 13);
+  return icon("music", 13);
+}
+
+export function renderPlaylist(): void {
+  const f = ui.plFilter.trim().toLowerCase();
+  const host = $("playlist");
+  if (!lib.playlist.length) {
+    host.innerHTML = `<li class="empty">Your playlist is empty.<br>Double-click a song below to add it.</li>`;
+    return;
+  }
+  const move = (i: number): string =>
+    `<button data-act="up" data-i="${i}" title="Move up" aria-label="Move up">${SVG.up}</button>
+     <button data-act="down" data-i="${i}" title="Move down" aria-label="Move down">${SVG.down}</button>
+     <button data-act="remove" data-i="${i}" title="Remove from playlist" aria-label="Remove from playlist">${SVG.x}</button>`;
+  const rows = lib.playlist.map((p, i) => {
+    if (p.header) {
+      if (f) return "";
+      const title =
+        ui.renaming === i
+          ? `<input class="sec-input" value="${esc(p.header.title)}" aria-label="Section name" />`
+          : `<span class="title">${esc(p.header.title)}</span>`;
+      return `<li class="pl-section" style="--c:${esc(p.header.color)}" data-i="${i}" title="Double-click to rename">
+        <button class="swatch" data-act="color" data-i="${i}" title="Change colour" aria-label="Change section colour"></button>
+        ${title}
+        <span class="actions"><button data-act="rename" data-i="${i}" title="Rename" aria-label="Rename section">${SVG.pencil}</button>${move(i)}</span>
+      </li>`;
+    }
+    const s = songOf(p.songId);
+    if (f && !(s?.title ?? "").toLowerCase().includes(f)) return "";
+    const macro = lib.macros.find((m) => m.id === p.macroId);
+    const macroMark = macro ? `<span class="macro-mark" style="color:${esc(macro.color)}" title="Runs “${esc(macro.name)}” when this goes live">${icon("zap", 11)}</span>` : "";
+    const macroBtn = `<button data-act="macro" data-i="${i}" title="Run a macro when this goes live" aria-label="Macro for this item">${icon("zap", 11)}</button>`;
+    return `<li class="pl-item${i === ui.selected ? " selected" : ""}" data-act="select" data-i="${i}" tabindex="0">
+      <span class="kind">${kindIcon(s)}</span>
+      <span class="title">${esc(s?.title ?? "(missing item)")}</span>
+      ${macroMark}
+      ${i === live.item && liveOnShown() ? '<span class="live-mark" title="Live"></span>' : `<span class="count">${s ? s.slides.length : ""}</span>`}
+      <span class="actions">${macroBtn}${move(i)}</span>
+    </li>`;
+  });
+  host.innerHTML = rows.join("") || `<li class="empty">No items match.</li>`;
+
+  if (ui.renaming >= 0) {
+    const input = host.querySelector<HTMLInputElement>(".sec-input");
+    if (!input) return;
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = (commit: boolean): void => {
+      if (done) return;
+      done = true;
+      const header = lib.playlist[ui.renaming]?.header;
+      ui.renaming = -1;
+      if (header && commit) {
+        header.title = input.value.trim() || header.title;
+        persist();
+      }
+      renderPlaylist();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+  }
+}
+
+export function thumbStyle(bg: Background | undefined): string {
+  if (!bg) return "background:#141416";
+  if (bg.kind === "color") return `background:${esc(bg.value)}`;
+  if (bg.kind === "transparent") return "background:var(--checker)";
+  if (bg.kind === "image") return `background-image:url(&quot;${esc(convertFileSrc(localPath(bg.path)))}&quot;)`;
+  return "background:#0b0b0d";
+}
+
+/** A still from a video background (its first frames), under the tile's text. */
+function thumbVideo(bg: Background | undefined): string {
+  if (bg?.kind !== "video") return "";
+  return `<video class="thumb-vid" src="${esc(convertFileSrc(localPath(bg.path)))}#t=0.1" preload="metadata" muted playsinline></video>`;
+}
+
+/** Inline CSS for slide-thumbnail text, so thumbnails match what the output will show. */
+export function textStyle(t: Theme): string {
+  const scale = Math.min(1.6, Math.max(0.5, t.size / DEFAULT_THEME.size));
+  return [
+    `font-family:${esc(t.font)}`,
+    `color:${esc(t.color)}`,
+    `text-align:${t.align}`,
+    `font-weight:${t.bold ? 700 : 600}`,
+    `font-style:${t.italic ? "italic" : "normal"}`,
+    `text-transform:${t.upper ? "uppercase" : "none"}`,
+    `text-shadow:${t.shadow ? "0 1px 4px rgba(0,0,0,.85)" : "none"}`,
+    `font-size:${(6.4 * scale).toFixed(2)}cqw`,
+    `line-height:${t.lineHeight ?? 1.18}`,
+    `letter-spacing:${t.tracking ?? 0}em`,
+    // Outline is % of output height; a 16:9 thumbnail's height is 56.25% of its width.
+    `-webkit-text-stroke:${t.outline > 0 ? `${(t.outline * 0.5625).toFixed(3)}cqw ${esc(t.outlineColor)}` : "0"}`,
+    "paint-order:stroke fill",
+  ].join(";");
+}
+
+export function slideCard(song: Song, sl: Song["slides"][number], i: number, opts: { item?: number; isLive?: boolean }): string {
+  const isLive = !!opts.isLive;
+  // Video items and slides with audio carry a small mark; an audio item shows its file name.
+  const audioName = sl.audio ? `<span class="audio-tag" title="${esc(sl.audio.name)}">${icon("music", 12)}${song.kind === "audio" ? ` ${esc(sl.audio.name)}` : ""}</span>` : "";
+  const shownBg = sl.bg ?? song.bg;
+  const missing = shownBg && "path" in shownBg && mediaPaths.missing.has(shownBg.path) ? `<span class="missing-tag" title="${esc(shownBg.path)} isn't on this computer">missing</span>` : "";
+  const mediaMark = (song.kind === "media" && song.bg?.kind === "video" ? `<span class="media-tag">${icon("film", 16)}</span>` : "") + audioName + missing;
+  const attrs = opts.item === undefined ? 'class="slide static"' : `class="slide${isLive ? " live" : ""}" data-act="go" data-item="${opts.item}" data-i="${i}" tabindex="0" role="button"`;
+  const theme = themeFor(song, sl);
+  const pos = (fr: BoxFrame | undefined, fallback = ""): string =>
+    fr ? `inset:auto;left:${fr.x}%;top:${fr.y}%;width:${fr.w}%;height:${fr.h}%` : fallback;
+  const extras = (sl.boxes ?? [])
+    .map((b) => {
+      const bt = { ...theme, ...(b.style ?? {}) };
+      return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]}"><div class="t" style="${textStyle(bt)}">${esc(b.text)}</div></div>`;
+    })
+    .join("");
+  return `<div ${attrs} aria-label="Slide ${i + 1}: ${esc(sl.label)}" style="--tag:${tagColor(sl.label, song.kind)}">
+    <div class="thumb" style="${thumbStyle(sl.bg ?? song.bg)}">
+      ${thumbVideo(sl.bg ?? song.bg)}
+      ${mediaMark}
+      <div class="tb" style="${pos(sl.frame, sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
+      ${extras}
+      ${sl.footer ? `<div class="ref">${esc(sl.footer)}</div>` : ""}
+    </div>
+    <div class="cap"><span class="n">${i + 1}</span><span class="tag">${esc(sl.label)}</span>${isLive ? '<span class="live-word">Live</span>' : ""}</div>
+  </div>`;
+}
+
+/** Every playlist item's slides, one after another, like a running order you can play from. */
+export function renderStack(): void {
+  const host = $("stack");
+  const parts: string[] = [];
+  lib.playlist.forEach((p, i) => {
+    const song = songOf(p.songId);
+    if (!song) return;
+    const meta = [plural(song.slides.length, "slide"), song.author].filter(Boolean).join(" · ");
+    parts.push(`<section class="pres${i === ui.selected ? " selected" : ""}" id="pres-${i}">
+      <div class="pres-head" data-act="pick" data-i="${i}">
+        <span class="p-title">${esc(song.title)}</span>
+        <span class="p-meta">${esc(meta)}</span>
+        <span class="grow"></span>
+        ${editable(song) ? `<button class="p-edit" data-act="edit" data-i="${i}" title="Edit text and style">Edit</button>` : ""}
+      </div>
+      <div class="pres-slides">${song.slides.map((sl, j) => slideCard(song, sl, j, { item: i, isLive: i === live.item && liveOnShown() && j === live.slide })).join("")}</div>
+    </section>`);
+  });
+  host.innerHTML = parts.length
+    ? parts.join("")
+    : `<div class="empty" style="padding-top:80px">Nothing in the playlist yet.<br>Double-click a song in the library below, or press Cmd/Ctrl+N to write one.</div>`;
+}
+
+function renderOutputDots(): void {
+  for (const role of ["audience", "stage", "stream", "key", "chroma"] as const) {
+    $(`st-${role}`).classList.toggle("on", ui.outputs.some((o) => o.role === role));
+  }
+}
+
+export async function refreshOutputs(): Promise<void> {
+  try {
+    ui.outputs = await invoke<OutputInfo[]>("list_outputs");
+  } catch (err) {
+    console.error("could not query displays", err);
+  }
+  renderOutputDots();
+}
+
+export const openPrefs = (tab: "general" | "displays" | "audio" | "library" | "remote"): void => void invoke("open_prefs", { tab });
+
+/** Selects a playlist item and brings its slides into view. */
+export function selectItem(i: number, scroll = true): void {
+  if (!itemSong(i)) return;
+  ui.selected = i;
+  renderPlaylist();
+  document.querySelectorAll(".pres.selected").forEach((el) => el.classList.remove("selected"));
+  const pres = document.getElementById(`pres-${i}`);
+  pres?.classList.add("selected");
+  if (scroll) pres?.scrollIntoView({ block: "start", behavior: "smooth" });
+}

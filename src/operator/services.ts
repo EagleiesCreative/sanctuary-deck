@@ -1,0 +1,220 @@
+// ---------------------------------------------------------------- services
+
+// The library keeps several running orders ("1 Dec Morning", "Christmas Eve"). Each computer picks
+// one to show; `lib.playlist` is always that service's `items` array, so everything that edits the
+// playlist edits the service. Switching services never changes what's on screen: the live item
+// remembers its own service (live.serviceId).
+import { ask } from "@tauri-apps/plugin-dialog";
+import { uid } from "../shared/store";
+import type { Service } from "../shared/types";
+import { $, esc, plural } from "./dom";
+import { lib, persist, ui } from "./state";
+import { renderPlaylist, renderStack, renderNow } from "./show-view";
+
+const ACTIVE_KEY = "stagecast.service";
+let activeId = "";
+/** The shown service's items as last stamped, to notice edits (see stampActiveService). */
+let stamped = "";
+
+/** Services in list order: dated ones by date, then undated ones by name. */
+export function sortedServices(): Service[] {
+  return [...lib.services].sort((a, b) => {
+    if (a.date && b.date && a.date !== b.date) return a.date < b.date ? -1 : 1;
+    if (!!a.date !== !!b.date) return a.date ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/** The nearest service from today on, else the last dated one, else the first. */
+function defaultService(): Service | undefined {
+  const today = new Date().toISOString().slice(0, 10);
+  const list = sortedServices();
+  return list.find((s) => s.date && s.date >= today) ?? [...list].reverse().find((s) => s.date) ?? list[0];
+}
+
+export function activeService(): Service | undefined {
+  return lib.services.find((s) => s.id === activeId);
+}
+
+export const activeServiceId = (): string => activeId;
+
+/**
+ * Points `lib.playlist` at the shown service's items (after loading, or after the services
+ * changed underneath, e.g. from another computer). Keeps the remembered choice when it still exists.
+ */
+export function bindActiveService(): void {
+  if (!lib.services.length) lib.services.push({ id: uid(), name: "Service", items: lib.playlist, updatedAt: Date.now() });
+  let saved = activeId;
+  if (!saved) {
+    try {
+      saved = localStorage.getItem(ACTIVE_KEY) ?? "";
+    } catch {
+      /* no saved choice */
+    }
+  }
+  const svc = lib.services.find((s) => s.id === saved) ?? defaultService() ?? lib.services[0];
+  activeId = svc.id;
+  lib.playlist = svc.items;
+  stamped = JSON.stringify(svc.items);
+  renderTitle();
+}
+
+/**
+ * Called on every save: keeps the shown service holding `lib.playlist` (even if some code replaced
+ * the array) and stamps `updatedAt` when its items changed.
+ */
+export function stampActiveService(): void {
+  const svc = activeService();
+  if (!svc) return;
+  if (svc.items !== lib.playlist) svc.items = lib.playlist;
+  const now = JSON.stringify(svc.items);
+  if (now !== stamped) {
+    stamped = now;
+    svc.updatedAt = Date.now();
+  }
+}
+
+export function switchService(id: string): void {
+  const svc = lib.services.find((s) => s.id === id);
+  if (!svc || id === activeId) return;
+  stampActiveService();
+  activeId = id;
+  try {
+    localStorage.setItem(ACTIVE_KEY, id);
+  } catch {
+    /* remembered for this session only */
+  }
+  lib.playlist = svc.items;
+  stamped = JSON.stringify(svc.items);
+  ui.selected = svc.items.findIndex((p) => p.songId);
+  renderTitle();
+  renderPlaylist();
+  renderStack();
+  renderNow();
+}
+
+/** The toolbar title: the shown service's name, which opens the service menu. */
+export function renderTitle(): void {
+  const svc = activeService();
+  $("svc-pick").innerHTML = `${esc(svc?.name ?? "Playlist")}<span class="svc-caret" aria-hidden="true">▾</span>`;
+}
+
+// ---- menu
+
+function closeMenu(): void {
+  $("svc-menu").hidden = true;
+}
+
+function openMenu(): void {
+  const menu = $("svc-menu");
+  if (!menu.hidden) return closeMenu();
+  const fmtDate = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
+  menu.innerHTML =
+    sortedServices()
+      .map(
+        (s) =>
+          `<button data-act="svc" data-id="${esc(s.id)}" aria-pressed="${s.id === activeId}"><span class="grow">${esc(s.name)}</span><span class="faint">${esc([fmtDate(s.date), plural(s.items.filter((p) => p.songId).length, "item")].filter(Boolean).join(" · "))}</span></button>`,
+      )
+      .join("") +
+    `<div class="mp-sep"></div>
+    <button data-act="svc-new">New service…</button>
+    <button data-act="svc-rename">Rename or change date…</button>
+    <button data-act="svc-delete"${lib.services.length < 2 ? " disabled" : ""}>Delete this service…</button>`;
+  const r = $("svc-pick").getBoundingClientRect();
+  menu.style.left = `${Math.round(r.left)}px`;
+  menu.style.top = `${Math.round(r.bottom + 4)}px`;
+  menu.hidden = false;
+}
+
+// ---- new / rename dialog
+
+let editingId = "";
+
+/** The coming Sunday (or today if it is Sunday), as yyyy-mm-dd. */
+function nextSunday(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+function openDialog(svc?: Service): void {
+  editingId = svc?.id ?? "";
+  $("svc-dlg-title").textContent = svc ? "Rename service" : "New service";
+  $<HTMLInputElement>("svc-name").value = svc?.name ?? "";
+  $<HTMLInputElement>("svc-date").value = svc ? (svc.date ?? "") : nextSunday();
+  $<HTMLDialogElement>("svc-dlg").showModal();
+  $<HTMLInputElement>("svc-name").focus();
+}
+
+function saveDialog(): void {
+  const name = $<HTMLInputElement>("svc-name").value.trim() || "Service";
+  const date = $<HTMLInputElement>("svc-date").value || undefined;
+  const existing = lib.services.find((s) => s.id === editingId);
+  if (existing) {
+    existing.name = name;
+    existing.date = date;
+    existing.updatedAt = Date.now();
+    persist();
+    renderTitle();
+  } else {
+    const svc: Service = { id: uid(), name, date, items: [], updatedAt: Date.now() };
+    lib.services.push(svc);
+    persist();
+    switchService(svc.id);
+  }
+  $<HTMLDialogElement>("svc-dlg").close();
+}
+
+async function deleteActive(): Promise<void> {
+  const svc = activeService();
+  if (!svc || lib.services.length < 2) return;
+  const n = svc.items.filter((p) => p.songId).length;
+  const ok = await ask(`Delete the service “${svc.name}”${n ? ` and its running order (${plural(n, "item")})` : ""}? The songs stay in the library.`, {
+    title: "Delete service",
+    kind: "warning",
+  });
+  if (!ok) return;
+  lib.services = lib.services.filter((s) => s.id !== svc.id);
+  activeId = "";
+  try {
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch {
+    /* nothing remembered */
+  }
+  bindActiveService();
+  persist();
+  renderPlaylist();
+  renderStack();
+  renderNow();
+}
+
+/** Wires the service picker. Called once from main.ts. */
+export function initServices(): void {
+  $("svc-pick").addEventListener("click", (e) => {
+    e.stopPropagation();
+    openMenu();
+  });
+  $("svc-menu").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
+    if (!b || b.disabled) return;
+    closeMenu();
+    if (b.dataset.act === "svc") switchService(b.dataset.id ?? "");
+    else if (b.dataset.act === "svc-new") openDialog();
+    else if (b.dataset.act === "svc-rename") openDialog(activeService());
+    else if (b.dataset.act === "svc-delete") void deleteActive();
+  });
+  document.addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest("#svc-menu, #svc-pick")) closeMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+  });
+  $("svc-save").addEventListener("click", saveDialog);
+  $("svc-cancel").addEventListener("click", () => $<HTMLDialogElement>("svc-dlg").close());
+  $("svc-dlg").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+      e.preventDefault();
+      saveDialog();
+    }
+  });
+}

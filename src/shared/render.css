@@ -1,0 +1,278 @@
+﻿.sc-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: size;
+  background: #000;
+  color: #fff;
+  font-family: "Segoe UI", Arial, sans-serif;
+  user-select: none;
+  cursor: none;
+}
+
+/* ---------- audience ---------- */
+.sc-media,
+.sc-media > *,
+.sc-slide,
+.sc-bg,
+.sc-bg > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sc-text {
+  position: absolute;
+  inset: 6% 6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity var(--sc-fade, 0.18s) ease;
+}
+.sc-text.hidden {
+  opacity: 0;
+}
+.sc-text.has-footer {
+  bottom: 15%;
+}
+.sc-footer {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 5%;
+  text-align: center;
+  font-size: 3.6cqh;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+  transition: opacity 0.18s ease;
+}
+.sc-footer.hidden {
+  opacity: 0;
+}
+.sc-text-inner {
+  width: 100%;
+  white-space: pre-wrap;
+  line-height: 1.18;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sc-blackout {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--sc-fade, 0.2s) ease;
+}
+.sc-blackout.on {
+  opacity: 1;
+}
+
+/* Logo/bug overlays: 3% in from the edges (matches overlayRect in canvas-render.ts), under the blackout cover. */
+.sc-overlays {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sc-overlay {
+  position: absolute;
+  height: auto;
+}
+.sc-overlay.pos-tl {
+  left: 3%;
+  top: 3%;
+}
+.sc-overlay.pos-tr {
+  right: 3%;
+  top: 3%;
+}
+.sc-overlay.pos-bl {
+  left: 3%;
+  bottom: 3%;
+}
+.sc-overlay.pos-br {
+  right: 3%;
+  bottom: 3%;
+}
+.sc-overlay.pos-center {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.sc-overlay.pos-full {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Audience countdown badge, bottom right, under the blackout cover. */
+.sc-countdown {
+  position: absolute;
+  right: 3%;
+  bottom: 3%;
+  padding: 0.6cqh 1.6cqh;
+  border-radius: 1cqh;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 4cqh;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: none;
+}
+.sc-countdown.on {
+  display: block;
+}
+
+/* ---------- stage display ---------- */
+.sc-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  gap: 1.6%;
+  padding: 2.4%;
+  background: #05070b;
+}
+.sc-stage-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 3.2cqh;
+  color: #8aa0c0;
+}
+.sc-stage-cur {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-stage-cur .sc-text-inner {
+  text-align: center;
+}
+.sc-stage-next {
+  border-top: 1px solid #243047;
+  padding-top: 1.2%;
+  color: #7e8ea8;
+  font-size: 4cqh;
+  max-height: 22cqh;
+  overflow: hidden;
+  white-space: pre-wrap;
+  line-height: 1.2;
+}
+.sc-stage-next b {
+  display: block;
+  font-size: 2.2cqh;
+  letter-spacing: 0.12em;
+  color: #4d5d78;
+  margin-bottom: 0.4cqh;
+}
+.sc-stage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3%;
+  min-height: 9cqh;
+}
+.sc-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 9cqh;
+  font-weight: 700;
+  color: #5ee08a;
+}
+.sc-timer.warn {
+  color: #ffb84d;
+}
+.sc-timer.over {
+  color: #ff5d5d;
+}
+/* Stage layouts (Preferences ▸ Displays). "Lyrics + Next" is the base layout above. */
+.sc-stage-clock {
+  display: none;
+}
+.sc-stage.layout-lyrics .sc-stage-next {
+  display: none;
+}
+.sc-stage.layout-next-large {
+  grid-template-rows: auto minmax(0, 0.45fr) minmax(0, 1fr) auto;
+}
+.sc-stage.layout-next-large .sc-stage-cur {
+  opacity: 0.7;
+}
+.sc-stage.layout-next-large .sc-stage-next {
+  max-height: none;
+  font-size: 9cqh;
+  font-weight: 700;
+  color: #e8eef8;
+  text-align: center;
+}
+.sc-stage.layout-clock-timer .sc-stage-cur,
+.sc-stage.layout-clock-timer .sc-stage-next,
+.sc-stage.layout-clock-timer .sc-stage-head span:last-child {
+  display: none;
+}
+.sc-stage.layout-clock-timer .sc-stage-clock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  font-size: 30cqh;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e8eef8;
+}
+.sc-stage.layout-clock-timer .sc-timer {
+  font-size: 16cqh;
+}
+.sc-msg {
+  flex: 1;
+  text-align: right;
+  font-size: 5cqh;
+  font-weight: 700;
+  color: #ffe066;
+}
+
+/* ---------- stream / lower third ---------- */
+.sc-stream {
+  position: absolute;
+  inset: 0;
+  background: var(--sc-key, #00b140); /* key colour, set in Preferences ▸ Displays */
+}
+.sc-lt {
+  position: absolute;
+  left: 5%;
+  bottom: 8%;
+  max-width: 70%;
+  padding: 1.6cqh 3cqh;
+  background: rgba(10, 14, 24, 0.92);
+  border-left: 1cqh solid #4da3ff;
+  transform: translateY(30px);
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.sc-lt.on {
+  opacity: 1;
+  transform: none;
+}
+.sc-lt-main {
+  font-size: 5.4cqh;
+  font-weight: 700;
+}
+.sc-lt-sub {
+  font-size: 3.2cqh;
+  color: #b9c6dc;
+}
+
+
+/* extra text boxes, each positioned by its own frame */
+.sc-boxes {
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.18s ease;
+}
+.sc-boxes.hidden {
+  opacity: 0;
+}

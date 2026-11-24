@@ -1,0 +1,942 @@
+mod audio;
+mod ndi;
+mod remote;
+mod shared;
+mod storage;
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+    menu::{Menu, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder},
+};
+
+static OUTPUT_COUNTER: AtomicU32 = AtomicU32::new(0);
+static MEDIA_COUNTER: AtomicU32 = AtomicU32::new(0);
+/// Serialises `open_prefs` so two quick calls can't both try to create the window.
+static PREFS_LOCK: Mutex<()> = Mutex::new(());
+/// Serialises library saves and remembers the last one (see `storage::write_library`).
+static SAVE_STATE: Mutex<storage::SaveState> = Mutex::new(storage::SaveState::new());
+
+/// The shared library folder this computer has open (see shared.rs), with its watcher.
+struct SharedFolder {
+    root: PathBuf,
+    known: std::sync::Arc<Mutex<shared::Known>>,
+    _watch: shared::Watch,
+}
+static SHARED: Mutex<Option<SharedFolder>> = Mutex::new(None);
+
+/// Runs `f` with the open shared folder's root and known hashes.
+fn with_shared<T>(
+    f: impl FnOnce(&std::path::Path, &mut shared::Known) -> Result<T, String>,
+) -> Result<T, String> {
+    let guard = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let open = guard.as_ref().ok_or("no shared library folder is open")?;
+    let mut known = open.known.lock().unwrap_or_else(|e| e.into_inner());
+    f(&open.root, &mut known)
+}
+// Role names must not contain '-': output labels are split on it (see `parse_output_label`).
+const ROLES: [&str; 5] = ["audience", "stage", "stream", "key", "chroma"];
+const PREFS_TABS: [&str; 5] = ["general", "displays", "audio", "library", "remote"];
+static FONTS: OnceLock<Vec<String>> = OnceLock::new();
+
+#[derive(Serialize)]
+struct MonitorInfo {
+    index: usize,
+    name: String,
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    scale: f64,
+    primary: bool,
+}
+
+#[derive(Serialize)]
+struct OutputInfo {
+    label: String,
+    monitor_index: usize,
+    role: String,
+}
+
+/// Paints the Windows 11 title bar to match the app (the OS accent colour clashes with the dark UI).
+/// Older Windows versions ignore these attributes, so failures are harmless.
+#[cfg(windows)]
+fn style_titlebar(win: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attr: u32,
+            value: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+
+    // COLORREF is 0x00BBGGRR.
+    let caption: u32 = 0x001a_1717; // #17171a
+    let border: u32 = 0x0030_2a2a; // #2a2a30
+    let text: u32 = 0x00f0_eded; // #ededf0
+
+    if let Ok(hwnd) = win.hwnd() {
+        let hwnd = hwnd.0 as *mut c_void;
+        for (attr, value) in [
+            (DWMWA_CAPTION_COLOR, caption),
+            (DWMWA_BORDER_COLOR, border),
+            (DWMWA_TEXT_COLOR, text),
+        ] {
+            // SAFETY: hwnd is a live window handle owned by this process and `value` outlives the call.
+            unsafe {
+                DwmSetWindowAttribute(
+                    hwnd,
+                    attr,
+                    &value as *const u32 as *const c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn style_titlebar(_win: &tauri::WebviewWindow) {}
+
+/// Output window labels look like `output-<monitor>-<role>-<n>`.
+fn parse_output_label(label: &str) -> Option<(usize, String)> {
+    let mut parts = label.split('-');
+    if parts.next()? != "output" {
+        return None;
+    }
+    let monitor = parts.next()?.parse().ok()?;
+    let role = parts.next()?.to_string();
+    Some((monitor, role))
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let primary = app.primary_monitor().map_err(|e| e.to_string())?;
+    Ok(monitors
+        .iter()
+        .enumerate()
+        .map(|(index, m)| MonitorInfo {
+            index,
+            name: m
+                .name()
+                .cloned()
+                .unwrap_or_else(|| format!("Display {}", index + 1)),
+            width: m.size().width,
+            height: m.size().height,
+            x: m.position().x,
+            y: m.position().y,
+            scale: m.scale_factor(),
+            primary: primary
+                .as_ref()
+                .map(|p| p.position() == m.position() && p.size() == m.size())
+                .unwrap_or(false),
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn list_outputs(app: AppHandle) -> Vec<OutputInfo> {
+    app.webview_windows()
+        .keys()
+        .filter_map(|label| {
+            parse_output_label(label).map(|(monitor_index, role)| OutputInfo {
+                label: label.clone(),
+                monitor_index,
+                role,
+            })
+        })
+        .collect()
+}
+
+fn close_monitor_windows(app: &AppHandle, monitor_index: usize) {
+    for (label, win) in app.webview_windows() {
+        if let Some((idx, _)) = parse_output_label(&label)
+            && idx == monitor_index
+        {
+            let _ = win.destroy();
+        }
+    }
+}
+
+// Window-creating commands must be `async`: a synchronous command runs on the main
+// thread, and building a window there deadlocks on Windows.
+#[tauri::command]
+async fn open_output(
+    app: AppHandle,
+    monitor_index: usize,
+    role: String,
+    fullscreen: bool,
+) -> Result<(), String> {
+    if !ROLES.contains(&role.as_str()) {
+        return Err(format!("unknown output role: {role}"));
+    }
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let monitor = monitors.get(monitor_index).ok_or("monitor not found")?;
+
+    close_monitor_windows(&app, monitor_index);
+
+    let n = OUTPUT_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let label = format!("output-{monitor_index}-{role}-{n}");
+    let url = WebviewUrl::App(format!("output.html?role={role}").into());
+    let pos = monitor.position();
+    let size = monitor.size();
+
+    let win = WebviewWindowBuilder::new(&app, &label, url)
+        .title(format!("Stagecast output ({role})"))
+        .decorations(!fullscreen)
+        .skip_taskbar(fullscreen)
+        .inner_size(960.0, 540.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let placed = if fullscreen {
+        win.set_position(PhysicalPosition::new(pos.x, pos.y))
+            .and_then(|()| win.set_size(PhysicalSize::new(size.width, size.height)))
+            .and_then(|()| win.set_fullscreen(true))
+    } else {
+        win.set_position(PhysicalPosition::new(pos.x + 80, pos.y + 80))
+            .inspect(|()| style_titlebar(&win))
+    };
+    // Don't leave a half-placed output window behind (e.g. on the operator's screen).
+    if let Err(e) = placed {
+        let _ = win.destroy();
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn close_output(app: AppHandle, monitor_index: usize) {
+    close_monitor_windows(&app, monitor_index);
+}
+
+#[tauri::command]
+async fn close_all_outputs(app: AppHandle) {
+    for (label, win) in app.webview_windows() {
+        if parse_output_label(&label).is_some() {
+            let _ = win.destroy();
+        }
+    }
+}
+
+/// Scans installed fonts and returns each family once, by its primary (English) name,
+/// sorted case-insensitively, without hidden system faces. Slow: reads every font file.
+fn scan_fonts() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    // fontdb lists the English family name first; the rest are localized duplicates.
+    let unique: BTreeSet<String> = db
+        .faces()
+        .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+        .filter(|name| !name.starts_with('.') && !name.is_empty())
+        .collect();
+    let mut names: Vec<String> = unique.into_iter().collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+/// Family names of every font installed on this computer. Scanned once off the async
+/// runtime, then served from a cache (fonts installed while the app runs need a restart).
+#[tauri::command]
+async fn list_fonts() -> Result<Vec<String>, String> {
+    if let Some(names) = FONTS.get() {
+        return Ok(names.clone());
+    }
+    let names = tauri::async_runtime::spawn_blocking(scan_fonts)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(FONTS.get_or_init(|| names).clone())
+}
+
+/// Opens the single Preferences window, or brings it forward on the requested tab if it already exists.
+#[tauri::command]
+async fn open_prefs(app: AppHandle, tab: String) -> Result<(), String> {
+    if !PREFS_TABS.contains(&tab.as_str()) {
+        return Err(format!("unknown preferences tab: {tab}"));
+    }
+    // No `.await` below, so holding a std mutex here is fine. A poisoned lock only
+    // means an earlier call panicked; the window state is still valid.
+    let _guard = PREFS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(win) = app.get_webview_window("prefs") {
+        let _ = app.emit_to("prefs", "prefs-tab", tab);
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let url = WebviewUrl::App(format!("prefs.html?tab={tab}").into());
+    let win = WebviewWindowBuilder::new(&app, "prefs", url)
+        .title("Preferences")
+        .inner_size(700.0, 500.0)
+        .min_inner_size(600.0, 420.0)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    style_titlebar(&win);
+    Ok(())
+}
+
+/// Audio output devices (Preferences ▸ Audio), the system default first.
+#[tauri::command]
+async fn audio_devices() -> Result<Vec<audio::DeviceInfo>, String> {
+    blocking(audio::devices).await
+}
+
+/// Picks the output device by name; `None` or "" follows the system default.
+#[tauri::command]
+async fn audio_set_device(name: Option<String>) -> Result<audio::Status, String> {
+    blocking(move || audio::set_device(name)).await
+}
+
+/// Plays a file on a channel (`music` | `cue` | `media`), replacing what that channel was playing.
+#[tauri::command]
+async fn audio_play(
+    channel: String,
+    path: String,
+    volume: Option<f32>,
+    looped: Option<bool>,
+    fade_in_ms: Option<u64>,
+    start_ms: Option<u64>,
+) -> Result<audio::Status, String> {
+    blocking(move || {
+        let ch = audio::Channel::parse(&channel)?;
+        audio::play(
+            ch,
+            audio::PlayArgs {
+                path,
+                volume: volume.unwrap_or(1.0),
+                looped: looped.unwrap_or(false),
+                fade_in_ms: fade_in_ms.unwrap_or(0),
+                start_ms: start_ms.unwrap_or(0),
+            },
+        )
+    })
+    .await
+}
+
+/// `stop` (with an optional fade), `pause`, `resume`, `volume` or `seek` on a channel;
+/// `mute` / `unmute` (any channel) silence cue and media for a blackout.
+#[tauri::command]
+async fn audio_control(
+    channel: String,
+    action: String,
+    fade_ms: Option<u64>,
+    volume: Option<f32>,
+    position_ms: Option<u64>,
+) -> Result<(), String> {
+    blocking(move || {
+        let ch = audio::Channel::parse(&channel)?;
+        match action.as_str() {
+            "stop" => audio::stop(ch, fade_ms.unwrap_or(0)),
+            "pause" => audio::pause(ch),
+            "resume" => audio::resume(ch),
+            "volume" => audio::volume(ch, volume.unwrap_or(1.0)),
+            "seek" => audio::seek(ch, position_ms.unwrap_or(0)),
+            "mute" => audio::mute(true, fade_ms.unwrap_or(0)),
+            "unmute" => audio::mute(false, fade_ms.unwrap_or(0)),
+            other => Err(format!("unknown audio action: {other}")),
+        }
+    })
+    .await
+}
+
+/// Opens (or switches to) a shared library folder: reads everything and starts watching it.
+/// Other computers' changes arrive as `shared-changed`, `shared-conflicts` and `shared-status`.
+#[tauri::command]
+async fn shared_open(app: AppHandle, path: String) -> Result<shared::Snapshot, String> {
+    blocking(move || {
+        let root = PathBuf::from(&path);
+        let root = root.canonicalize().unwrap_or(root);
+        // Stop watching the old folder first.
+        SHARED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let known = std::sync::Arc::new(Mutex::new(shared::Known::new()));
+        let snap = shared::open(&root, &mut known.lock().unwrap_or_else(|e| e.into_inner()))?;
+        let events = app.clone();
+        let watch = shared::watch(root.clone(), known.clone(), move |c| match c {
+            shared::Change::Item(item) => {
+                let _ = events.emit("shared-changed", &item);
+            }
+            shared::Change::Removed { kind, id } => {
+                let _ = events.emit(
+                    "shared-changed",
+                    serde_json::json!({ "kind": kind.name(), "id": id, "removed": true }),
+                );
+            }
+            shared::Change::Conflicts(list) => {
+                let _ = events.emit("shared-conflicts", &list);
+            }
+            shared::Change::Offline => {
+                let _ = events.emit("shared-status", "offline");
+            }
+            shared::Change::Online => {
+                let _ = events.emit("shared-status", "ok");
+            }
+        })?;
+        *SHARED.lock().unwrap_or_else(|e| e.into_inner()) = Some(SharedFolder {
+            root,
+            known,
+            _watch: watch,
+        });
+        Ok(snap)
+    })
+    .await
+}
+
+/// Stops using the shared folder (the files stay where they are).
+#[tauri::command]
+fn shared_close() {
+    SHARED.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
+/// Writes one item, unless someone else changed it since `base` (then a conflict copy is kept).
+#[tauri::command]
+async fn shared_write(
+    kind: String,
+    id: String,
+    json: String,
+    base: Option<String>,
+) -> Result<shared::WriteResult, String> {
+    blocking(move || {
+        let kind = shared::Kind::parse(&kind)?;
+        let machine = shared::machine_name();
+        with_shared(|root, known| {
+            shared::write(root, known, kind, &id, &json, base.as_deref(), &machine)
+        })
+    })
+    .await
+}
+
+/// Moves one item to the shared folder's trash, unless someone else changed it since `base`.
+#[tauri::command]
+async fn shared_delete(
+    kind: String,
+    id: String,
+    base: Option<String>,
+) -> Result<shared::WriteResult, String> {
+    blocking(move || {
+        let kind = shared::Kind::parse(&kind)?;
+        with_shared(|root, known| shared::delete(root, known, kind, &id, base.as_deref()))
+    })
+    .await
+}
+
+/// Settles a conflict copy: `useCopy`, `keepItem` or `keepBoth` (with `new_id`).
+#[tauri::command]
+async fn shared_resolve(
+    kind: String,
+    file: String,
+    choice: String,
+    new_id: Option<String>,
+) -> Result<Vec<shared::ConflictFile>, String> {
+    blocking(move || {
+        let kind = shared::Kind::parse(&kind)?;
+        let choice = shared::Resolve::parse(&choice)?;
+        with_shared(|root, known| {
+            shared::resolve(root, known, kind, &file, choice, new_id.as_deref())?;
+            Ok(shared::conflicts(root))
+        })
+    })
+    .await
+}
+
+/// Every picture, video and audio file in this computer's media folder (see shared.rs).
+#[tauri::command]
+async fn media_index(folder: String) -> Result<Vec<String>, String> {
+    blocking(move || shared::index_media(std::path::Path::new(&folder))).await
+}
+
+/// Copies a file into the media folder (keeping it if it's already there) and returns its new path.
+#[tauri::command]
+async fn media_copy_in(folder: String, path: String) -> Result<String, String> {
+    blocking(move || {
+        shared::copy_into_media(std::path::Path::new(&folder), std::path::Path::new(&path))
+            .map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+/// Which of these files exist on this computer (media named by songs from another computer).
+#[tauri::command]
+async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, String> {
+    blocking(move || {
+        Ok(paths
+            .iter()
+            .map(|p| std::path::Path::new(p).is_file())
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn audio_status() -> Result<audio::Status, String> {
+    blocking(audio::status).await
+}
+
+/// NDI on or off, whether NDI Tools is installed, and how many receivers are connected.
+#[tauri::command]
+async fn ndi_status() -> Result<ndi::Status, String> {
+    blocking(|| Ok(ndi::status())).await
+}
+
+#[tauri::command]
+async fn ndi_start() -> Result<ndi::Status, String> {
+    blocking(|| {
+        ndi::start()?;
+        Ok(ndi::status())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn ndi_stop() -> Result<(), String> {
+    blocking(|| {
+        ndi::stop();
+        Ok(())
+    })
+    .await
+}
+
+/// One RGBA picture for an NDI source, as raw bytes with `x-source` (`lyrics` | `lower`),
+/// `x-width` and `x-height` headers.
+#[tauri::command]
+async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let header = |key: &str| {
+        request
+            .headers()
+            .get(key)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    let dim = |key: &str| {
+        header(key)?
+            .parse::<u32>()
+            .map_err(|_| format!("bad {key}"))
+    };
+    ndi::set_frame(
+        header("x-source")?,
+        dim("x-width")?,
+        dim("x-height")?,
+        bytes.clone(),
+    )
+}
+
+/// Saves raw bytes (a pasted or extracted image) into the app's media folder and returns the path.
+/// The extension travels in the `x-ext` header; the bytes are the request body.
+#[tauri::command]
+async fn save_media(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let ext = request
+        .headers()
+        .get("x-ext")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    if !["png", "jpg", "jpeg", "gif", "bmp", "webp"].contains(&ext.as_str()) {
+        return Err(format!("unsupported media type: {ext}"));
+    }
+    // With a team media folder, pasted and PowerPoint pictures go to its "Imported" folder so
+    // other computers get them too; otherwise into the app's own folder.
+    let team = request
+        .headers()
+        .get("x-dir")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| PathBuf::from(percent_decode(v)))
+        .filter(|d| d.is_dir());
+    let dir = match team {
+        Some(d) => d.join("Imported"),
+        None => app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("media"),
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let n = MEDIA_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("media-{stamp}-{n}.{ext}"));
+    // The body is borrowed from the request, so it is copied to move it onto the blocking pool.
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Undoes `encodeURIComponent` (headers carry only ASCII, folder names may not be).
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Runs blocking disk work off the async runtime.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The saved library as JSON, recovered from a backup if needed. `None` on first run.
+#[tauri::command]
+async fn load_library(app: AppHandle) -> Result<Option<storage::Loaded>, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || storage::read_library(&dir)).await
+}
+
+/// Saves the library. Saves carry an increasing `seq`; an older one arriving late is ignored.
+#[tauri::command]
+async fn save_library(app: AppHandle, json: String, seq: u64) -> Result<bool, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || {
+        let mut state = SAVE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        storage::write_library(&dir, &json, seq, now_secs(), &mut state)
+    })
+    .await
+}
+
+/// Abbreviations of the imported Bible translations.
+#[tauri::command]
+async fn list_bibles(app: AppHandle) -> Result<Vec<String>, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || Ok(storage::list_bibles(&dir))).await
+}
+
+#[tauri::command]
+async fn save_bible(app: AppHandle, abbr: String, json: String) -> Result<(), String> {
+    let dir = data_dir(&app)?;
+    blocking(move || storage::write_bible(&dir, &abbr, &json)).await
+}
+
+#[tauri::command]
+async fn read_bible(app: AppHandle, abbr: String) -> Result<String, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || storage::read_bible(&dir, &abbr)).await
+}
+
+/// Turns on the phone remote (or switches it to a new PIN). An invalid or missing PIN gets a fresh one.
+#[tauri::command]
+async fn remote_start(app: AppHandle, pin: Option<String>) -> Result<remote::Info, String> {
+    let pin = pin
+        .filter(|p| remote::valid_pin(p))
+        .unwrap_or_else(remote::new_pin);
+    remote::start(app, pin).await
+}
+
+#[tauri::command]
+fn remote_stop() {
+    remote::stop();
+}
+
+#[tauri::command]
+fn remote_status() -> Option<remote::Info> {
+    remote::status()
+}
+
+/// The operator window's state for the phones. Oversized payloads are ignored.
+#[tauri::command]
+fn remote_publish(state: String) {
+    if state.len() <= remote::MAX_STATE {
+        remote::publish(state);
+    }
+}
+
+/// Builds the native menu bar (File, Edit, View, Show, Display, Window). Items without a predefined role send their id to the
+/// operator window as a `menu` event.
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let mac = cfg!(target_os = "macos");
+    let item =
+        |id: &str, label: &str, accel: Option<&str>| -> tauri::Result<MenuItem<tauri::Wry>> {
+            let mut b = MenuItemBuilder::with_id(id, label);
+            if let Some(a) = accel {
+                b = b.accelerator(a);
+            }
+            b.build(app)
+        };
+
+    let prefs = item("prefs", "Preferences…", Some("CmdOrCtrl+,"))?;
+
+    let import = SubmenuBuilder::new(app, "Import")
+        .item(&item("import_media", "Images and Videos…", None)?)
+        .item(&item("import_pptx", "PowerPoint Presentation…", None)?)
+        .item(&item("import_text", "Text File…", None)?)
+        .item(&item("import_bible", "Bible Translation…", None)?)
+        .separator()
+        .item(&item(
+            "import_clipboard",
+            "From Clipboard",
+            Some("CmdOrCtrl+Shift+V"),
+        )?)
+        .build()?;
+
+    let mut file = SubmenuBuilder::new(app, "File")
+        .item(&item("new_song", "New Presentation", Some("CmdOrCtrl+N"))?)
+        .item(&item(
+            "new_section",
+            "New Playlist Section",
+            Some("CmdOrCtrl+Shift+N"),
+        )?)
+        .separator()
+        .item(&import)
+        .separator()
+        .item(&item("close_outputs", "Close All Outputs", None)?);
+    if !mac {
+        file = file.separator().item(&prefs).separator().quit();
+    }
+    let file = file.build()?;
+
+    // Undo/Redo go to the page so the slide editor can undo slide and format changes, not just typing.
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .item(&item("undo", "Undo", Some("CmdOrCtrl+Z"))?)
+        .item(&item("redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?)
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .separator()
+        .item(&item(
+            "edit_song",
+            "Edit Presentation…",
+            Some("CmdOrCtrl+E"),
+        )?)
+        .item(&item("remove_item", "Remove from Playlist", None)?)
+        .build()?;
+
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item("view_songs", "Songs", Some("CmdOrCtrl+1"))?)
+        .item(&item("view_scripture", "Scripture", Some("CmdOrCtrl+2"))?)
+        .item(&item("view_media", "Media", Some("CmdOrCtrl+3"))?)
+        .separator()
+        .item(&item("zoom_in", "Larger Slides", Some("CmdOrCtrl+="))?)
+        .item(&item("zoom_out", "Smaller Slides", Some("CmdOrCtrl+-"))?)
+        .build()?;
+
+    let show = SubmenuBuilder::new(app, "Show")
+        .item(&item("next", "Next Slide", None)?)
+        .item(&item("prev", "Previous Slide", None)?)
+        .separator()
+        .item(&item("blackout", "Blackout", None)?)
+        .item(&item("clear_text", "Clear Text", None)?)
+        .item(&item("clear_all", "Clear All", None)?)
+        .separator()
+        .item(&item("macros", "Macros…", None)?)
+        .build()?;
+
+    let display = SubmenuBuilder::new(app, "Display")
+        .item(&item("displays", "Displays…", Some("CmdOrCtrl+Shift+D"))?)
+        .item(&item("close_outputs", "Close All Outputs", None)?)
+        .separator()
+        .item(&item("remote", "Phone Remote…", None)?)
+        .item(&item("audio_prefs", "Audio Output…", None)?)
+        .build()?;
+
+    let window = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .maximize()
+        .separator()
+        .close_window()
+        .build()?;
+
+    let help = SubmenuBuilder::new(app, "Help")
+        .item(&item(
+            "shortcuts",
+            "Keyboard Shortcuts",
+            Some("CmdOrCtrl+/"),
+        )?)
+        .build()?;
+
+    let mut menu = MenuBuilder::new(app);
+    if mac {
+        let app_menu = SubmenuBuilder::new(app, "Stagecast")
+            .about(None)
+            .separator()
+            .item(&prefs)
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .quit()
+            .build()?;
+        menu = menu.item(&app_menu);
+    }
+    menu.item(&file)
+        .item(&edit)
+        .item(&view)
+        .item(&show)
+        .item(&display)
+        .item(&window)
+        .item(&help)
+        .build()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            let handle = app.handle();
+            // Audio engine events go to every window (the operator plays the next track; Preferences shows the device).
+            let events = handle.clone();
+            audio::init(move |e| match e {
+                audio::Event::Ended { channel, path } => {
+                    let _ = events.emit(
+                        "audio-ended",
+                        serde_json::json!({ "channel": channel.name(), "path": path }),
+                    );
+                }
+                audio::Event::DeviceLost { device } => {
+                    let _ = events.emit("audio-device-lost", device);
+                }
+            });
+            let menu = build_menu(handle)?;
+            if cfg!(target_os = "macos") {
+                app.set_menu(menu)?;
+            } else if let Some(main) = app.get_webview_window("main") {
+                main.set_menu(menu)?;
+            }
+            if let Some(main) = app.get_webview_window("main") {
+                style_titlebar(&main);
+            }
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            let _ = app.emit_to("main", "menu", event.id().0.clone());
+        })
+        .on_window_event(|window, event| {
+            // Closing the operator window quits the app, taking all outputs with it.
+            if let WindowEvent::CloseRequested { .. } = event
+                && window.label() == "main"
+            {
+                window.app_handle().exit(0);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_monitors,
+            list_outputs,
+            open_output,
+            close_output,
+            close_all_outputs,
+            open_prefs,
+            list_fonts,
+            save_media,
+            load_library,
+            save_library,
+            list_bibles,
+            save_bible,
+            read_bible,
+            remote_start,
+            remote_stop,
+            remote_status,
+            remote_publish,
+            ndi_status,
+            ndi_start,
+            ndi_stop,
+            ndi_frame,
+            audio_devices,
+            audio_set_device,
+            audio_play,
+            audio_control,
+            shared_open,
+            shared_close,
+            shared_write,
+            shared_delete,
+            shared_resolve,
+            paths_exist,
+            media_index,
+            media_copy_in,
+            audio_status
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Stagecast");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn percent_decoding_restores_folder_names() {
+        assert_eq!(
+            super::percent_decode("%2FUsers%2Fdani%2FGoogle%20Drive%2FM%C3%BAsica"),
+            "/Users/dani/Google Drive/Música"
+        );
+        assert_eq!(super::percent_decode("a%2"), "a%2");
+    }
+
+    use super::parse_output_label;
+
+    #[test]
+    fn parses_valid_label() {
+        assert_eq!(
+            parse_output_label("output-2-stage-7"),
+            Some((2, "stage".to_string()))
+        );
+    }
+
+    #[test]
+    fn rejects_other_windows() {
+        assert_eq!(parse_output_label("main"), None);
+        assert_eq!(parse_output_label("prefs"), None);
+        assert_eq!(parse_output_label("outputs-1-stage-0"), None);
+    }
+
+    #[test]
+    fn rejects_non_numeric_monitor() {
+        assert_eq!(parse_output_label("output-x-stage-0"), None);
+    }
+
+    #[test]
+    fn rejects_missing_role() {
+        assert_eq!(parse_output_label("output-1"), None);
+    }
+}

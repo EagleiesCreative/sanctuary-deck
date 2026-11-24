@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stagecast</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- ============ title bar + toolbar (window buttons sit in the left gap on macOS) ============ -->
+      <header class="toolbar" data-tauri-drag-region>
+        <div class="tl-space" data-tauri-drag-region></div>
+        <button id="btn-sidebar" class="tb-icon" title="Show or hide the sidebar" aria-label="Toggle sidebar">
+          <svg width="17" height="15" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="3" /><path d="M7 1v14" /></svg>
+        </button>
+        <div class="tb-titles" data-tauri-drag-region>
+          <button id="svc-pick" class="tb-title svc-pick" title="Choose the service (running order)" aria-haspopup="menu">Playlist</button>
+          <div id="pl-sub" class="tb-sub" data-tauri-drag-region></div>
+        </div>
+        <div class="grow" data-tauri-drag-region></div>
+
+        <div class="seg" role="tablist" aria-label="Mode">
+          <button role="tab" data-mode="show" aria-selected="true">Show</button>
+          <button role="tab" data-mode="edit" aria-selected="false" title="Edit the selected presentation (Cmd/Ctrl+E)">Edit</button>
+          <button role="tab" data-mode="reflow" aria-selected="false" title="Regroup lines per slide">Reflow</button>
+        </div>
+
+        <div class="grow" data-tauri-drag-region></div>
+        <div class="tb-group">
+          <button id="tb-timers" class="tb-icon" title="Timers" aria-label="Timers"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9.5 2.5h5" /></svg></button>
+          <button id="tb-messages" class="tb-icon" title="Messages" aria-label="Messages"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg></button>
+          <button id="tb-audio" class="tb-icon" title="Audio" aria-label="Audio"><span data-icon="music" data-size="17"></span></button>
+          <button id="tb-props" class="tb-icon" title="Props (lower third)" aria-label="Props"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></svg></button>
+          <button id="tb-import" class="tb-icon" title="Import PowerPoint, text, images or video" aria-label="Import"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M5 19h14" /></svg></button>
+          <button id="btn-keys" class="tb-icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17h.01" /></svg></button>
+        </div>
+        <div class="tb-sep"></div>
+        <div class="tb-group">
+          <button id="out-audience" class="out-btn" title="Displays (Cmd/Ctrl+Shift+D)"><span class="dot" id="st-audience"></span>Audience</button>
+          <button id="out-stage" class="out-btn" title="Displays (Cmd/Ctrl+Shift+D)"><span class="dot" id="st-stage"></span>Stage</button>
+          <span class="dot hidden-dot" id="st-stream"></span><span class="dot hidden-dot" id="st-key"></span><span class="dot hidden-dot" id="st-chroma"></span>
+        </div>
+      </header>
+
+      <div class="body">
+        <!-- ============ sidebar ============ -->
+        <aside class="sidebar" id="sidebar">
+          <div class="side-group">
+            <div class="side-head">Library</div>
+            <button class="side-row" data-bin="songs">
+              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
+              <span class="grow">Songs</span><span id="count-songs" class="side-count"></span>
+            </button>
+            <button class="side-row" data-bin="scripture">
+              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
+              <span class="grow">Scripture</span>
+            </button>
+            <button class="side-row" data-bin="media">
+              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
+              <span class="grow">Media</span><span id="count-media" class="side-count"></span>
+            </button>
+          </div>
+
+          <div class="side-divider"></div>
+
+          <div class="side-group grow-col">
+            <div class="side-head between">
+              <span>Playlist</span>
+              <button id="btn-add-section" class="mini-icon" title="Add a section" aria-label="Add a section">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+            </div>
+            <ul id="playlist" class="pl-list scroll" aria-label="Playlist"></ul>
+          </div>
+
+          <div class="side-foot">
+            <label class="filter">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+              <input id="pl-filter" type="search" placeholder="Filter" aria-label="Filter playlist" />
+            </label>
+            <!-- Shared library status (src/operator/sync.ts); hidden when the library isn't shared. -->
+            <div id="sync-status" class="sync-status" hidden></div>
+          </div>
+        </aside>
+
+        <!-- ============ centre: every item's slides, then the library bin ============ -->
+        <main class="centre">
+          <div class="slides-pane">
+            <div id="stack" class="stack scroll"></div>
+            <div class="stack-foot">
+              <button id="btn-new-song" class="mini-icon" title="New presentation (Cmd/Ctrl+N)" aria-label="New presentation">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+              <span class="grow"></span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" class="faint"><rect x="3" y="6" width="18" height="12" rx="2" /></svg>
+              <input id="zoom" type="range" min="120" max="320" step="10" value="170" aria-label="Slide size" />
+            </div>
+
+          </div>
+
+          <!-- ============ editor: covers the slides and the bin while editing ============ -->
+          <section id="editor-view" class="editor-view" hidden aria-label="Edit presentation">
+            <header class="ed-head">
+              <input id="ed-title" class="ed-title" placeholder="Title" aria-label="Title" />
+              <input id="ed-author" class="ed-author" placeholder="Author" aria-label="Author" />
+              <span class="grow"></span>
+              <button id="ed-delete" class="btn quiet" type="button">Delete</button>
+              <button id="ed-cancel" class="btn" type="button">Cancel</button>
+              <button id="ed-save" class="btn primary" type="button" title="Save (Cmd/Ctrl+Enter)">Done</button>
+            </header>
+
+            <!-- Edit: type on the slide itself -->
+            <div id="ed-visual" class="ed-visual">
+              <div class="ed-strip-wrap">
+                <div id="ed-strip" class="ed-strip scroll" aria-label="Slides"></div>
+                <div class="ed-strip-tools">
+                  <button id="sl-add" class="mini-icon" title="New slide after this one" aria-label="New slide"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+                  <button id="sl-dup" class="mini-icon" title="Duplicate slide" aria-label="Duplicate slide"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button>
+                  <button id="sl-up" class="mini-icon" title="Move slide up" aria-label="Move slide up"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg></button>
+                  <button id="sl-down" class="mini-icon" title="Move slide down" aria-label="Move slide down"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
+                  <span class="grow"></span>
+                  <button id="sl-del" class="mini-icon" title="Delete slide" aria-label="Delete slide"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
+                </div>
+              </div>
+
+              <div class="ed-stage">
+                <div class="ed-stage-bar">
+                  <label class="inline">Group
+                    <input id="ed-group" class="ed-group" list="ed-groups" aria-label="Slide group" />
+                  </label>
+                  <datalist id="ed-groups">
+                    <option value="Verse 1"></option>
+                    <option value="Verse 2"></option>
+                    <option value="Verse 3"></option>
+                    <option value="Pre-Chorus"></option>
+                    <option value="Chorus"></option>
+                    <option value="Bridge"></option>
+                    <option value="Tag"></option>
+                    <option value="Intro"></option>
+                    <option value="Outro"></option>
+                  </datalist>
+                  <button id="bx-add" class="btn" type="button" title="Add a text box to this slide">+ Text Box</button>
+                  <button id="sl-split" class="btn" type="button" title="Move the text after the cursor to a new slide (Option+Return)">Split</button>
+                  <button id="sl-merge" class="btn" type="button" title="Join this slide with the next one">Merge Next</button>
+                  <span class="grow"></span>
+                  <span id="ed-pos" class="faint"></span>
+                </div>
+                <div class="ed-canvas-wrap" id="ed-canvas-wrap">
+                  <div id="ed-canvas" class="ed-canvas">
+                    <div id="ed-canvas-bg" class="ed-canvas-bg"></div>
+                    <div id="ed-boxes" class="ed-boxes"></div>
+                    <div id="guide-v" class="guide v" hidden></div>
+                    <div id="guide-h" class="guide h" hidden></div>
+                    <div id="ed-footer" class="ed-footer"></div>
+                  </div>
+                </div>
+                <p class="hint ed-hint">Click the slide and type. Return adds a line. Use + under the slide list for a new slide.</p>
+              </div>
+
+              <aside class="ed-format scroll" aria-label="Format">
+                <div class="fmt-group">
+                  <div class="fmt-head">
+                    <span id="box-label" class="fmt-label">Slide Text</span>
+                    <span class="row">
+                      <button id="bx-reset" class="btn quiet" type="button" title="Put the text back in the standard margins">Reset Position</button>
+                      <button id="bx-del" class="btn quiet" type="button" title="Delete this text box (Delete)">Delete Box</button>
+                    </span>
+                  </div>
+                </div>
+                <div id="ed-scope" class="seg" role="tablist" aria-label="Apply formatting to">
+                  <button role="tab" id="ed-scope-slide" data-scope="slide" aria-selected="true" title="Shift-click or Cmd/Ctrl-click slides in the strip to format several at once">This Slide</button>
+                  <button role="tab" data-scope="all" aria-selected="false">All Slides</button>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-head"><span class="fmt-label">Presets</span><span id="pr-state" class="faint pr-state"></span></div>
+                  <div id="pr-grid" class="pr-grid" role="list" aria-label="Text presets"></div>
+                  <div id="pr-new" class="row" hidden>
+                    <input id="pr-name" class="grow" placeholder="Preset name" aria-label="New preset name" />
+                    <button id="pr-new-save" class="btn primary" type="button">Save</button>
+                  </div>
+                  <div class="row">
+                    <button id="pr-save" class="btn grow" type="button" title="Save the current look as a new preset">Save as Preset…</button>
+                    <button id="pr-update" class="btn grow" type="button" hidden title="Make the preset match the current look; every slide using it updates">Update Preset</button>
+                  </div>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-label">Text</div>
+                  <div class="font-pick" id="font-pick">
+                    <button id="ed-font-btn" class="font-btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Font">
+                      <span id="ed-font-name" class="grow">Font</span>
+                      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </button>
+                    <div id="font-pop" class="font-pop" hidden>
+                      <input id="font-search" type="search" placeholder="Search fonts" aria-label="Search fonts" autocomplete="off" spellcheck="false" />
+                      <ul id="font-list" class="font-list scroll" role="listbox" aria-label="Fonts"></ul>
+                    </div>
+                  </div>
+                  <div class="row">
+                    <label class="inline grow" title="Largest text size, as % of screen height">Size <input id="ed-size" type="number" min="2" max="40" step="0.5" /></label>
+                    <input id="ed-color" type="color" aria-label="Text colour" title="Text colour" />
+                  </div>
+                  <span id="ed-fit" class="fit-hint"></span>
+                  <div class="seg" role="group" aria-label="Font style">
+                    <button type="button" id="ed-bold" aria-selected="false" title="Bold (Cmd+B)"><b>B</b></button>
+                    <button type="button" id="ed-italic" aria-selected="false" title="Italic (Cmd+I)"><i>I</i></button>
+                    <button type="button" id="ed-upper" aria-selected="false" title="All caps">AA</button>
+                  </div>
+                  <div class="seg" role="group" aria-label="Horizontal alignment">
+                    <button type="button" data-align="left" aria-selected="false" title="Align left"><span data-icon="alignleft" data-size="13"></span></button>
+                    <button type="button" data-align="center" aria-selected="false" title="Align centre"><span data-icon="aligncenter" data-size="13"></span></button>
+                    <button type="button" data-align="right" aria-selected="false" title="Align right"><span data-icon="alignright" data-size="13"></span></button>
+                  </div>
+                  <div class="seg" role="group" aria-label="Vertical position">
+                    <button type="button" data-valign="top" aria-selected="false">Top</button>
+                    <button type="button" data-valign="middle" aria-selected="false">Middle</button>
+                    <button type="button" data-valign="bottom" aria-selected="false">Bottom</button>
+                  </div>
+                  <label class="slider">
+                    <span class="slider-head">Line spacing <span id="ed-lh-val" class="faint"></span></span>
+                    <input id="ed-lh" type="range" min="0.8" max="2" step="0.02" />
+                  </label>
+                  <label class="slider">
+                    <span class="slider-head">Letter spacing <span id="ed-tr-val" class="faint"></span></span>
+                    <input id="ed-tr" type="range" min="-0.05" max="0.3" step="0.005" />
+                  </label>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-label">Effects</div>
+                  <label class="inline"><input id="ed-shadow" type="checkbox" /> Shadow</label>
+                  <div class="row">
+                    <label class="inline grow" title="Outline thickness, as % of screen height">Outline <input id="ed-outline" type="number" min="0" max="2" step="0.05" /></label>
+                    <input id="ed-outline-color" type="color" aria-label="Outline colour" title="Outline colour" />
+                  </div>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-label">Background</div>
+                  <div class="row">
+                    <button type="button" id="ed-bg-none" class="bg-none" aria-pressed="false" aria-label="No background (transparent)" title="None: transparent. Black on window outputs, see-through on NDI"></button>
+                    <input id="ed-bg-color" type="color" value="#000000" aria-label="Background colour" title="Background colour" />
+                    <button type="button" id="ed-bg-image" class="btn grow">Image…</button>
+                    <button type="button" id="ed-bg-video" class="btn grow">Video…</button>
+                  </div>
+                  <span id="ed-bg-label" class="faint bg-label"></span>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-label">Slide audio</div>
+                  <div class="row">
+                    <button type="button" id="ed-audio-pick" class="btn grow" title="A sound or backing track that starts when this slide goes live">Choose…</button>
+                    <button type="button" id="ed-audio-clear" class="btn icon quiet" title="Remove the audio" aria-label="Remove the slide audio"><span data-icon="x" data-size="10"></span></button>
+                  </div>
+                  <span id="ed-audio-label" class="faint bg-label"></span>
+                  <div class="row">
+                    <label class="inline faint"><input id="ed-audio-fade" type="checkbox" /> Fade out music</label>
+                    <label class="inline faint"><input id="ed-audio-loop" type="checkbox" /> Loop</label>
+                  </div>
+                </div>
+
+                <div class="fmt-group">
+                  <div class="fmt-label">Auto-advance</div>
+                  <div class="row">
+                    <label class="inline faint" title="Step to the next slide on its own, e.g. for announcements before the service. Empty = off.">Every <input id="ed-adv-s" type="number" min="0" max="3600" placeholder="Off" /> s</label>
+                    <label class="inline faint"><input id="ed-adv-loop" type="checkbox" checked /> Loop</label>
+                  </div>
+                </div>
+
+                <button type="button" id="ed-reset" class="btn quiet" title="Remove this slide's own preset and formatting">Use Presentation Style</button>
+              </aside>
+            </div>
+
+            <!-- Reflow: the whole presentation as lyrics text -->
+            <div id="ed-reflow-view" class="ed-reflow" hidden>
+              <div class="ed-tools" role="toolbar" aria-label="Groups and reflow">
+                <span class="faint">Group</span>
+                <button type="button" class="btn tag" data-tag="Verse">Verse</button>
+                <button type="button" class="btn tag" data-tag="Pre-Chorus">Pre-Chorus</button>
+                <button type="button" class="btn tag" data-tag="Chorus">Chorus</button>
+                <button type="button" class="btn tag" data-tag="Bridge">Bridge</button>
+                <button type="button" class="btn tag" data-tag="Tag">Tag</button>
+                <span class="divider"></span>
+                <label class="inline" title="Maximum lines on each slide">Lines per slide <input id="ed-lines" type="number" min="1" max="12" value="2" /></label>
+                <button type="button" id="ed-reflow" class="btn">Reflow</button>
+                <span class="grow"></span>
+                <span id="ed-count" class="faint"></span>
+              </div>
+              <div class="ed-body">
+                <textarea id="ed-lyrics" spellcheck="false" aria-label="Lyrics" placeholder="[Verse 1]&#10;First line&#10;Second line&#10;&#10;[Chorus]&#10;…"></textarea>
+                <div id="ed-slides" class="ed-slides scroll" aria-label="Slide preview"></div>
+              </div>
+              <p class="hint ed-hint">A blank line starts a new slide. A first line like [Verse 1] names a group; the slides after it continue it.</p>
+            </div>
+          </section>
+
+          <!-- library bin -->
+          <section class="bin">
+            <div class="bin-head">
+              <div class="seg" role="tablist" aria-label="Library">
+                <button role="tab" data-bin="songs" aria-selected="true">Songs</button>
+                <button role="tab" data-bin="scripture" aria-selected="false">Scripture</button>
+                <button role="tab" data-bin="media" aria-selected="false">Media</button>
+              </div>
+
+              <div class="bin-tools" id="tools-songs">
+                <label class="filter wide">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+                  <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" />
+                </label>
+                <span class="grow"></span>
+                <button id="btn-paste-song" class="btn" title="New presentation from the clipboard (Cmd/Ctrl+Shift+V)">Paste Text</button>
+                <button id="btn-import-pptx" class="btn" title="Import a PowerPoint (.pptx) file">PowerPoint…</button>
+              </div>
+
+              <div class="bin-tools" id="tools-scripture" hidden>
+                <label class="filter wide">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>
+                  <input id="sc-input" type="search" placeholder="John 3:16, Psalm 23 or search words" aria-label="Scripture reference or search" autocomplete="off" />
+                </label>
+                <select id="sc-bible" class="sc-per" aria-label="Bible translation"></select>
+                <select id="sc-per" class="sc-per" aria-label="Verses per slide">
+                  <option value="1">1 verse per slide</option>
+                  <option value="2">2 verses per slide</option>
+                  <option value="3">3 verses per slide</option>
+                  <option value="4">4 verses per slide</option>
+                </select>
+                <span class="grow"></span>
+                <span id="sc-actions" class="row" hidden>
+                  <button id="sc-add" class="btn">Add to Playlist</button>
+                  <button id="sc-live" class="btn primary">Go Live</button>
+                </span>
+              </div>
+
+              <div class="bin-tools" id="tools-media" hidden>
+                <div id="media-cats" class="seg" role="group" aria-label="Media type"></div>
+                <span class="grow"></span>
+                <button id="btn-paste-image" class="btn" title="Add the image on the clipboard">Paste Image</button>
+                <button id="btn-import-media" class="btn" title="Import images and videos">Import…</button>
+              </div>
+            </div>
+
+            <div class="bin-body">
+              <ul id="library" class="song-grid scroll" aria-label="Songs"></ul>
+              <div id="sc-results" class="scroll sc-results" hidden></div>
+              <div id="media-grid" class="media-grid scroll" hidden></div>
+            </div>
+          </section>
+        </main>
+
+        <!-- ============ inspector ============ -->
+        <aside class="inspector">
+          <div class="insp-head">
+            <span class="insp-label"><span class="dot live-dot" id="live-dot"></span>Audience</span>
+            <span id="preview-label" class="faint"></span>
+          </div>
+          <div class="preview-frame"><div id="preview"></div></div>
+          <div class="now">
+            <div id="live-title" class="now-title">Nothing live</div>
+            <div id="live-sub" class="now-sub"></div>
+            <div id="live-next" class="now-next" hidden></div>
+          </div>
+          <!-- Timeline players for the media layer's video and for slide audio (src/operator/players.ts). -->
+          <div id="players" class="players"></div>
+
+          <div class="transport">
+            <button id="btn-prev" class="btn t-prev" title="Previous slide (←)" aria-label="Previous slide">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+            </button>
+            <button id="btn-next" class="btn primary t-next" title="Next slide (→ or Space)">Next Slide
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+            </button>
+          </div>
+
+          <div class="insp-section">
+            <div class="insp-label">Clear</div>
+            <div class="seg" role="group" aria-label="Clear">
+              <button id="clr-all" title="Clear everything">All</button>
+              <button id="clr-slide" title="Take the slide off screen">Slide</button>
+              <button id="btn-clear" title="Hide text, keep background (C)" aria-selected="false">Text</button>
+              <button id="clr-media" title="Take the media layer off (pictures and videos behind the slides)">Media</button>
+              <button id="clr-props" title="Hide lower third, overlays and stage message">Props</button>
+            </div>
+            <button id="btn-blackout" class="btn danger blackout" title="Blackout all outputs (B)" aria-pressed="false">Blackout</button>
+          </div>
+
+          <div id="macro-strip" class="insp-section macro-strip" hidden>
+            <div class="insp-label">Macros</div>
+            <div id="macro-buttons" class="macro-buttons"></div>
+          </div>
+
+          <div class="insp-divider"></div>
+
+          <div class="seg" role="tablist" aria-label="Panel">
+            <button role="tab" data-itab="timers" aria-selected="true">Timers</button>
+            <button role="tab" data-itab="messages" aria-selected="false">Messages</button>
+            <button role="tab" data-itab="props" aria-selected="false">Props</button>
+            <button role="tab" data-itab="audio" aria-selected="false">Audio</button>
+          </div>
+
+          <div class="scroll insp-panels">
+            <div id="itab-timers" class="cd-panel">
+              <div id="cd-list" class="cd-list"></div>
+              <button id="cd-add" class="btn quiet cd-add" type="button">+ Countdown</button>
+            </div>
+
+            <div id="itab-messages" class="card" hidden>
+              <span class="card-title">Stage message</span>
+              <input id="msg-text" placeholder="Wrap up in 2 minutes" aria-label="Stage message" />
+              <div class="row">
+                <span class="grow"></span>
+                <button id="msg-clear" class="btn">Clear</button>
+                <button id="msg-send" class="btn">Send</button>
+              </div>
+            </div>
+
+            <div id="itab-props" class="card" hidden>
+              <span class="card-title">Lower third</span>
+              <input id="lt-text" placeholder="Name or title" aria-label="Lower third title" />
+              <input id="lt-sub" placeholder="Subtitle (optional)" aria-label="Lower third subtitle" />
+              <div class="row">
+                <span class="grow"></span>
+                <button id="lt-toggle" class="btn">Show</button>
+              </div>
+              <span class="card-title ov-title">Overlays</span>
+              <div id="ov-list" class="ov-list"></div>
+              <button id="ov-add" class="btn quiet cd-add" type="button">+ Overlay…</button>
+            </div>
+
+            <div id="itab-audio" class="au-panel" hidden>
+              <div class="card">
+                <div class="row">
+                  <select id="mu-playlist" class="grow" aria-label="Music playlist"></select>
+                  <input id="mu-name" class="grow" aria-label="Music playlist name" hidden />
+                  <button id="mu-rename" class="btn icon quiet" title="Rename this music playlist" aria-label="Rename this music playlist"><span data-icon="edit" data-size="12"></span></button>
+                  <button id="mu-new" class="btn icon quiet" title="New music playlist" aria-label="New music playlist"><span data-icon="plus" data-size="11"></span></button>
+                  <button id="mu-del" class="btn icon quiet" title="Delete this music playlist" aria-label="Delete this music playlist"><span data-icon="trash" data-size="12"></span></button>
+                </div>
+                <div class="row">
+                  <button id="mu-prev" class="btn icon" title="Previous track" aria-label="Previous track"><span data-icon="prev" data-size="12"></span></button>
+                  <button id="mu-play" class="btn icon cd-play" title="Play" aria-label="Play" aria-pressed="false"><span data-icon="play" data-size="11"></span></button>
+                  <button id="mu-next" class="btn icon" title="Next track" aria-label="Next track"><span data-icon="next" data-size="12"></span></button>
+                  <button id="mu-stop" class="btn icon" title="Fade out and stop" aria-label="Fade out and stop"><span data-icon="stop" data-size="12"></span></button>
+                  <input id="mu-vol" type="range" min="0" max="100" value="80" class="grow" aria-label="Music volume" />
+                </div>
+                <div id="mu-now" class="au-now faint">Not playing</div>
+                <ol id="mu-tracks" class="au-tracks"></ol>
+                <div class="row">
+                  <button id="mu-shuffle" class="btn cd-chip" aria-pressed="false">Shuffle</button>
+                  <button id="mu-loop" class="btn cd-chip" aria-pressed="false">Loop</button>
+                  <label class="inline faint">Fade <input id="mu-fade" class="cd-min" type="number" min="0" max="30" value="3" /> s</label>
+                  <span class="grow"></span>
+                  <button id="mu-add" class="btn quiet cd-add" type="button">+ Tracks…</button>
+                </div>
+              </div>
+              <div id="cue-line" class="card cue-line" hidden>
+                <div class="row">
+                  <span data-icon="music" data-size="12"></span>
+                  <span id="cue-name" class="grow cue-name"></span>
+                  <button id="cue-stop" class="btn icon" title="Stop slide audio" aria-label="Stop slide audio"><span data-icon="stop" data-size="12"></span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-prefs" class="btn quiet prefs-link" title="Preferences (Cmd/Ctrl+,)">Preferences…</button>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Keyboard shortcuts: ? key, toolbar button, Help ▸ Keyboard Shortcuts. -->
+    <div id="macro-picker" class="macro-picker" role="menu" hidden></div>
+
+    <dialog id="macro-dlg" class="dlg macro-dlg" aria-labelledby="macro-heading">
+      <h2 id="macro-heading">Macros</h2>
+      <p class="faint md-hint">A macro is one button that does several things, e.g. “Pre-service”: play walk-in music, show the logo, start the countdown.</p>
+      <div class="md-body">
+        <div class="md-side">
+          <ul id="md-list" class="md-list"></ul>
+          <div class="row">
+            <button type="button" id="md-add" class="btn icon quiet" title="New macro" aria-label="New macro"><span data-icon="plus" data-size="11"></span></button>
+            <button type="button" id="md-remove" class="btn icon quiet" title="Delete macro" aria-label="Delete macro"><span data-icon="trash" data-size="12"></span></button>
+          </div>
+        </div>
+        <div id="md-edit" class="md-edit">
+          <div class="row">
+            <input id="md-name" class="grow" aria-label="Macro name" />
+            <div id="md-colors" class="md-colors" role="group" aria-label="Colour"></div>
+          </div>
+          <ol id="md-actions" class="md-actions"></ol>
+          <button type="button" id="md-add-action" class="btn quiet cd-add">+ Action</button>
+        </div>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" id="md-cancel" class="btn">Cancel</button>
+        <button type="button" id="md-save" class="btn primary">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="keys-dlg" class="dlg" aria-labelledby="keys-heading">
+      <form method="dialog">
+        <h2 id="keys-heading">Keyboard shortcuts</h2>
+        <dl class="keys">
+          <dt><kbd>Space</kbd> <kbd>→</kbd> <kbd>PgDn</kbd></dt><dd>Next slide</dd>
+          <dt><kbd>←</kbd> <kbd>PgUp</kbd></dt><dd>Previous slide</dd>
+          <dt><kbd>B</kbd></dt><dd>Blackout on / off</dd>
+          <dt><kbd>C</kbd></dt><dd>Hide text on / off</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Close a dialog or the editor</dd>
+          <dt><kbd>⌘/Ctrl</kbd> <kbd>N</kbd></dt><dd>New presentation</dd>
+          <dt><kbd>⌘/Ctrl</kbd> <kbd>E</kbd></dt><dd>Edit the selected presentation</dd>
+          <dt><kbd>⌘/Ctrl</kbd> <kbd>⇧</kbd> <kbd>V</kbd></dt><dd>Paste lyrics</dd>
+          <dt><kbd>⌘/Ctrl</kbd> <kbd>⇧</kbd> <kbd>D</kbd></dt><dd>Displays</dd>
+          <dt><kbd>⌘/Ctrl</kbd> <kbd>,</kbd></dt><dd>Preferences</dd>
+          <dt><kbd>?</kbd></dt><dd>This list</dd>
+        </dl>
+        <div class="dlg-actions"><button class="btn primary" value="close">Done</button></div>
+      </form>
+    </dialog>
+
+    <!-- Shown after importing lyrics from text files or the clipboard. -->
+    <dialog id="import-dlg" class="dlg" aria-labelledby="imp-heading">
+      <form method="dialog">
+        <h2 id="imp-heading">Import lyrics</h2>
+        <p id="imp-sub" class="dlg-sub"></p>
+        <label class="dlg-field" id="imp-title-row">Title <input id="imp-title" type="text" autocomplete="off" /></label>
+        <label class="dlg-field"
+          >Lines per slide
+          <select id="imp-lines">
+            <option value="0">As written</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+          </select>
+        </label>
+        <label class="dlg-field">Text preset <select id="imp-preset"></select></label>
+        <label class="dlg-field">Add to <select id="imp-target"></select></label>
+        <p id="imp-count" class="dlg-sub"></p>
+        <div class="dlg-actions">
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button id="imp-ok-edit" class="btn" value="edit" title="Import, then open it in the editor">Import &amp; Edit</button>
+          <button id="imp-ok" class="btn primary" value="ok">Import</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Service picker menu and the new/rename dialog (src/operator/services.ts). -->
+    <div id="svc-menu" class="macro-picker svc-menu" role="menu" hidden></div>
+    <dialog id="svc-dlg" class="dlg" aria-labelledby="svc-dlg-title">
+      <form method="dialog" onsubmit="return false">
+        <h2 id="svc-dlg-title">New service</h2>
+        <label class="dlg-field">Name <input id="svc-name" type="text" autocomplete="off" placeholder="e.g. Sunday Morning" /></label>
+        <label class="dlg-field">Date <input id="svc-date" type="date" /></label>
+        <div class="dlg-actions">
+          <button type="button" id="svc-cancel" class="btn">Cancel</button>
+          <button type="button" id="svc-save" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="cf-dlg" class="dlg cf-dlg" aria-labelledby="cf-heading">
+      <form method="dialog" onsubmit="return false">
+        <h2 id="cf-heading">Changed on two computers</h2>
+        <p class="dlg-sub">These were changed in two places at once. Nothing was overwritten; choose which version to keep.</p>
+        <ul id="cf-list" class="cf-list"></ul>
+        <div class="dlg-actions">
+          <button type="button" id="cf-close" class="btn">Done</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1e1e1e" />
+    <title>Stagecast Remote</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #1e1e1e;
+        --surface: #2a2a2c;
+        --fill: rgba(255, 255, 255, 0.1);
+        --text: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.56);
+        --accent: #0a84ff;
+        --live: #ff453a;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        font-size: 15px;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: var(--bg); color: var(--text); }
+      body { padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); }
+      button { font: inherit; color: inherit; border: 0; border-radius: 10px; background: var(--fill); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+      button:active { filter: brightness(1.3); }
+      [hidden] { display: none !important; }
+      .status { font-size: 12px; color: var(--muted); min-height: 16px; }
+      .head { margin: 6px 0 10px; }
+      .title { font-weight: 600; font-size: 17px; }
+      .label { color: var(--muted); font-size: 13px; }
+      .card { background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+      .card b { display: block; font-size: 11px; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 4px; }
+      .card.now b { color: var(--live); }
+      .text { white-space: pre-line; line-height: 1.35; }
+      .now .text { font-size: 18px; }
+      .next .text { color: var(--muted); }
+      .nav { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin: 12px 0 8px; }
+      .nav button { height: 64px; font-size: 18px; font-weight: 600; }
+      #next { background: var(--accent); color: #fff; }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .row button { height: 48px; }
+      .row button[aria-pressed="true"] { background: var(--live); color: #fff; }
+      details { margin-top: 14px; }
+      summary { color: var(--muted); padding: 6px 0; }
+      .sec { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+      .pres { margin: 8px 0 2px; font-weight: 600; }
+      .slide { display: block; width: 100%; text-align: left; padding: 9px 10px; margin: 4px 0; background: var(--surface); }
+      .slide small { display: block; color: var(--muted); font-size: 12px; }
+      .slide.live { outline: 2px solid var(--live); }
+      .pin { max-width: 260px; margin: 18vh auto 0; text-align: center; }
+      .pin input { width: 100%; height: 52px; font-size: 26px; letter-spacing: 0.4em; text-align: center; border-radius: 10px; border: 0; background: var(--surface); color: var(--text); }
+      .pin button { width: 100%; height: 48px; margin-top: 10px; background: var(--accent); color: #fff; }
+      .err { color: var(--live); min-height: 20px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <form id="pin-form" class="pin" hidden>
+      <div class="title">Stagecast Remote</div>
+      <p class="label">Enter the PIN shown in Stagecast ▸ Preferences ▸ Remote</p>
+      <input id="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" aria-label="PIN" />
+      <button type="submit">Connect</button>
+      <div id="pin-err" class="err"></div>
+    </form>
+
+    <main id="app" hidden>
+      <div id="status" class="status"></div>
+      <div class="head">
+        <div id="title" class="title">Nothing live</div>
+        <div id="label" class="label"></div>
+      </div>
+      <div class="card now"><b>NOW</b><div id="now" class="text"></div></div>
+      <div class="card next"><b>NEXT</b><div id="nexttext" class="text"></div></div>
+      <div class="nav">
+        <button id="prev" aria-label="Previous slide">◀ Prev</button>
+        <button id="next" aria-label="Next slide">Next ▶</button>
+      </div>
+      <div class="row">
+        <button id="clear" aria-label="Take the slide off the screen">Clear</button>
+        <button id="blackout" aria-pressed="false">Blackout</button>
+      </div>
+      <details id="pl">
+        <summary>Playlist</summary>
+        <div id="list"></div>
+      </details>
+    </main>
+
+    <script>
+      "use strict";
+      // All text from Stagecast is set with textContent: lyrics are user content, never HTML.
+      const $ = (id) => document.getElementById(id);
+      const PIN_KEY = "stagecast.remote.pin";
+      let ws = null;
+      let opened = false;
+      let retry = 1000;
+      let pin = new URLSearchParams(location.search).get("pin") || localStorage.getItem(PIN_KEY) || "";
+      let lastPlaylist = "";
+
+      function askPin(message) {
+        $("app").hidden = true;
+        $("pin-form").hidden = false;
+        $("pin-err").textContent = message || "";
+        $("pin").value = "";
+        $("pin").focus();
+      }
+
+      $("pin-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const v = $("pin").value.trim();
+        if (!/^[0-9]{4}$/.test(v)) return askPin("The PIN is 4 digits.");
+        pin = v;
+        connect();
+      });
+
+      function send(cmd) {
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify(cmd));
+          if (navigator.vibrate) navigator.vibrate(10);
+        }
+      }
+      $("prev").onclick = () => send({ cmd: "prev" });
+      $("next").onclick = () => send({ cmd: "next" });
+      $("clear").onclick = () => send({ cmd: "clear" });
+      $("blackout").onclick = () => send({ cmd: "blackout" });
+
+      function renderList(s) {
+        const key = JSON.stringify(s.playlist);
+        if (key !== lastPlaylist) {
+          lastPlaylist = key;
+          const list = $("list");
+          list.replaceChildren();
+          if (!s.playlist.length) {
+            const p = document.createElement("p");
+            p.className = "label";
+            p.textContent = "Nothing in the playlist.";
+            list.append(p);
+          }
+          s.playlist.forEach((entry, item) => {
+            if ("header" in entry) {
+              const h = document.createElement("div");
+              h.className = "sec";
+              h.textContent = entry.header;
+              list.append(h);
+              return;
+            }
+            const t = document.createElement("div");
+            t.className = "pres";
+            t.textContent = entry.title;
+            list.append(t);
+            entry.slides.forEach((sl, slide) => {
+              const b = document.createElement("button");
+              b.className = "slide";
+              b.dataset.item = item;
+              b.dataset.slide = slide;
+              const small = document.createElement("small");
+              small.textContent = sl.label;
+              b.append(small, document.createTextNode(sl.line || "(empty)"));
+              b.onclick = () => send({ cmd: "go", item, slide });
+              list.append(b);
+            });
+          });
+        }
+        document.querySelectorAll(".slide").forEach((b) => {
+          b.classList.toggle("live", Number(b.dataset.item) === s.live.item && Number(b.dataset.slide) === s.live.slide);
+        });
+      }
+
+      function render(s) {
+        if (!s) return;
+        $("title").textContent = s.title || "Nothing live";
+        $("label").textContent = s.label || "";
+        $("now").textContent = s.blackout ? "(Blackout)" : s.clear ? "(Text hidden)" : s.now || "—";
+        $("nexttext").textContent = s.next || "—";
+        $("blackout").setAttribute("aria-pressed", String(!!s.blackout));
+        renderList(s);
+      }
+
+      function reconnectLater() {
+        $("status").textContent = "Reconnecting…";
+        setTimeout(connect, retry);
+        retry = Math.min(retry * 2, 10000);
+      }
+
+      function connect() {
+        if (!pin) return askPin();
+        opened = false;
+        $("status").textContent = "Connecting…";
+        ws = new WebSocket(`ws://${location.host}/ws?pin=${encodeURIComponent(pin)}`);
+        ws.onopen = () => {
+          opened = true;
+          retry = 1000;
+          localStorage.setItem(PIN_KEY, pin);
+          // Keep the PIN out of the address bar and history.
+          if (location.search) history.replaceState(null, "", location.pathname);
+          $("pin-form").hidden = true;
+          $("app").hidden = false;
+          $("status").textContent = "Connected";
+        };
+        ws.onmessage = (e) => {
+          try {
+            render(JSON.parse(e.data));
+          } catch {
+            /* ignore a malformed update */
+          }
+        };
+        ws.onclose = () => {
+          if (opened) return reconnectLater();
+          // Refused before opening. If the computer answers at all, the PIN was wrong (or locked);
+          // if it doesn't, the remote is off or the network dropped, so keep trying.
+          fetch("/", { cache: "no-store" })
+            .then((r) => {
+              if (!r.ok) throw new Error("unreachable");
+              localStorage.removeItem(PIN_KEY);
+              askPin("Wrong PIN. After 10 wrong tries, wait a minute.");
+            })
+            .catch(() => reconnectLater());
+        };
+      }
+
+      connect();
+    </script>
+  </body>
+</html>
