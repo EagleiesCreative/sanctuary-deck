@@ -1,0 +1,63 @@
+{
+  "advance": {
+    "loop": true,
+    "seconds": 5
+  },
+  "author": "John Newton",
+  "bg": {
+    "kind": "image",
+    "path": "C:\\Media\\sky.jpg"
+  },
+  "futureThing": {
+    "a": [
+      1,
+      2.5
+    ]
+  },
+  "id": "song-amazing",
+  "slides": [
+    {
+      "audio": {
+        "loop": false,
+        "name": "cue",
+        "path": "C:\\Media\\cue.mp3",
+        "volume": 0.8
+      },
+      "bg": {
+        "kind": "color",
+        "value": "#112233"
+      },
+      "boxes": [
+        {
+          "frame": {
+            "h": 10,
+            "w": 30,
+            "x": 10,
+            "y": 80
+          },
+          "id": "b1",
+          "style": {
+            "size": 5
+          },
+          "text": "Extra"
+        }
+      ],
+      "frame": {
+        "h": 88,
+        "w": 88,
+        "x": 6,
+        "y": 6
+      },
+      "id": "s1",
+      "label": "Verse 1",
+      "text": "Amazing grace, how sweet the sound\nThat saved a wretch like me"
+    },
+    {
+      "footer": "John Newton",
+      "id": "s2",
+      "label": "Verse 1",
+      "text": "I once was lost, but now am found"
+    }
+  ],
+  "title": "Amazing Grace"
+}

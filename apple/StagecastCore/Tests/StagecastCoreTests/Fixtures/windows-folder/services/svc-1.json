@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-01",
+  "id": "svc-1",
+  "items": [
+    {
+      "header": {
+        "color": "#2b5ea8",
+        "title": "Worship"
+      },
+      "id": "i1"
+    },
+    {
+      "id": "i2",
+      "macroId": "m1",
+      "songId": "song-amazing"
+    }
+  ],
+  "name": "1 Dec Morning",
+  "updatedAt": 1764000000000
+}
