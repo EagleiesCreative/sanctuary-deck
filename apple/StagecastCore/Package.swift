@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.library(name: "StagecastCore", targets: ["StagecastCore"])],
     targets: [
-        .target(name: "StagecastCore"),
+        .target(name: "StagecastCore", resources: [.copy("Resources/kjv.json")]),
         .testTarget(
             name: "StagecastCoreTests",
             dependencies: ["StagecastCore"],
