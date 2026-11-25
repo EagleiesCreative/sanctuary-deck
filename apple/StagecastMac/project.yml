@@ -31,6 +31,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.stagecast.mac
+        PRODUCT_NAME: Stagecast
+        PRODUCT_MODULE_NAME: StagecastMac
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Stagecast
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
@@ -45,6 +47,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.stagecast.mac.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Stagecast.app/Contents/MacOS/Stagecast"
+        BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: YES
 schemes:
   StagecastMac:

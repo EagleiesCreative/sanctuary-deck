@@ -4,6 +4,7 @@ import SwiftUI
 struct StagecastApp: App {
     @State private var model: AppModel
     @State private var outputs: OutputManager
+    @State private var keys = OperatorKeys()
 
     init() {
         let model = AppModel()
@@ -18,9 +19,16 @@ struct StagecastApp: App {
             MainView()
                 .environment(model)
                 .task {
+                    keys.install(model: model)
                     // Tests host the app too; they must not open real output windows.
                     if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { outputs.apply() }
                 }
         }
+        .commands { ShowCommands(model: model, outputs: outputs) }
+
+        Window("Keyboard Shortcuts", id: "keys") { KeysHelpView() }
+            .windowResizability(.contentSize)
+
+        Settings { PreferencesView(model: model, outputs: outputs) }
     }
 }
