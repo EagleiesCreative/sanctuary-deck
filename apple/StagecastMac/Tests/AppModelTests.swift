@@ -5,16 +5,17 @@ import Testing
 
 /// A small library folder made in code: songs a (2 slides) and b (1 slide), and one service "Sun" listing both.
 enum TestLibrary {
-    static func song(_ id: String, _ title: String, _ texts: [String]) -> String {
+    static func song(_ id: String, _ title: String, _ texts: [String], advance: (seconds: Double, loop: Bool)? = nil) -> String {
         let slides = texts.enumerated().map { #"{"id":"\#(id)-\#($0.offset)","label":"L\#($0.offset)","text":"\#($0.element)"}"# }.joined(separator: ",")
-        return #"{"id":"\#(id)","title":"\#(title)","author":"","slides":[\#(slides)]}"#
+        let adv = advance.map { #","advance":{"seconds":\#($0.seconds),"loop":\#($0.loop)}"# } ?? ""
+        return #"{"id":"\#(id)","title":"\#(title)","author":"","slides":[\#(slides)]\#(adv)}"#
     }
-    static func make(withContent: Bool = true) throws -> URL {
+    static func make(withContent: Bool = true, songA: String? = nil) throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("lib-\(UUID().uuidString)")
         for d in ["songs", "services", "trash"] { try FileManager.default.createDirectory(at: root.appendingPathComponent(d), withIntermediateDirectories: true) }
         try #"{"format": 1}"#.write(to: root.appendingPathComponent("stagecast-library.json"), atomically: true, encoding: .utf8)
         if withContent {
-            try song("a", "Alpha", ["a text 0", "a text 1"]).write(to: root.appendingPathComponent("songs/a.json"), atomically: true, encoding: .utf8)
+            try (songA ?? song("a", "Alpha", ["a text 0", "a text 1"])).write(to: root.appendingPathComponent("songs/a.json"), atomically: true, encoding: .utf8)
             try song("b", "Beta", ["b text 0"]).write(to: root.appendingPathComponent("songs/b.json"), atomically: true, encoding: .utf8)
             try #"{"id":"sun","name":"Sun","date":"2099-01-01","updatedAt":1,"items":[{"id":"ia","songId":"a"},{"id":"ib","songId":"b"}]}"#
                 .write(to: root.appendingPathComponent("services/sun.json"), atomically: true, encoding: .utf8)

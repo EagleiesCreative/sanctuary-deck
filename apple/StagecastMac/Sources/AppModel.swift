@@ -13,8 +13,19 @@ final class AppModel {
     var message = ""
     private(set) var frame = Frame.empty
     private(set) var lastError: String?
+    /// Where the show was when the app last quit, offered at start (nil once answered or after any move).
+    private(set) var pendingResume: ResumeOffer?
+
+    struct ResumeOffer: Equatable {
+        var item: Int
+        var slide: Int
+        var title: String
+    }
 
     @ObservationIgnored var onFrame: ((Frame) -> Void)?
+    /// How the announcement loop waits (replaced by tests with a clock they wind by hand).
+    @ObservationIgnored var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    @ObservationIgnored private var advanceTask: Task<Void, Never>?
     @ObservationIgnored var prefs: Preferences
     @ObservationIgnored private let defaults: UserDefaults
     /// The id of the live playlist entry, noted before a service changes elsewhere so it can be found again.
@@ -92,9 +103,11 @@ final class AppModel {
             return
         }
         lastError = nil
+        stopAdvance()
         show = ShowState()
         shownServiceID = defaultService(library.services, today: isoDay(Date(), calendar: Self.utc))?.id ?? ""
         rebuildFrame(push: false)
+        pendingResume = loadResumeOffer()
     }
 
     private static let utc: Calendar = {
@@ -133,13 +146,81 @@ final class AppModel {
 
     // MARK: moving the show
 
-    func goLive(item: Int, slide: Int) { show.goLive(item: item, slide: slide, in: ctx); commit() }
-    func next() { show.next(in: ctx); commit() }
-    func prev() { show.prev(in: ctx); commit() }
-    func clearSlide() { show.clearSlide(); commit() }
-    func clearAll() { show.clearAll(); message = ""; commit() }
-    func toggleBlackout() { show.toggleBlackout(); commit() }
-    func toggleClear() { show.toggleClear(); commit() }
+    /// Going live on a presentation starts its announcement loop, if it has one.
+    func goLive(item: Int, slide: Int) { go(item, slide, play: true) }
+
+    /// Next starts a loop only when it moves onto another presentation; a step within one is manual and stops it.
+    func next() {
+        stopAdvance()
+        let before = show.item
+        show.next(in: ctx)
+        afterMove(play: show.item != before)
+    }
+
+    func prev() { stopAdvance(); show.prev(in: ctx); afterMove(play: false) }
+    func clearSlide() { stopAdvance(); show.clearSlide(); afterMove(play: false) }
+    func clearAll() { stopAdvance(); show.clearAll(); message = ""; afterMove(play: false) }
+    func toggleBlackout() { stopAdvance(); show.toggleBlackout(); commit() }
+    func toggleClear() { stopAdvance(); show.toggleClear(); commit() }
+
+    private func go(_ item: Int, _ slide: Int, play: Bool) {
+        stopAdvance()
+        show.goLive(item: item, slide: slide, in: ctx)
+        afterMove(play: play)
+    }
+
+    /// After a move of the show: remember it, withdraw the resume offer, redraw, and start a loop if asked.
+    private func afterMove(play: Bool) {
+        rememberLive()
+        pendingResume = nil
+        commit()
+        if play { scheduleAdvance() }
+    }
+
+    // MARK: announcement loops
+
+    func stopAdvance() {
+        advanceTask?.cancel()
+        advanceTask = nil
+    }
+
+    /// A presentation with "advance every N seconds" steps to its next slide by itself (and loops, if set).
+    private func scheduleAdvance() {
+        guard show.item >= 0, let song = ctx.itemSong(show.item), let advance = song.advance, !song.slides.isEmpty,
+              let to = nextAuto(slide: show.slide, count: song.slides.count, loop: advance.loop) else { return }
+        let item = show.item
+        let seconds = advance.seconds
+        advanceTask = Task { [weak self] in
+            do { try await self?.sleep(.seconds(seconds)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.go(item, to, play: true)
+        }
+    }
+
+    // MARK: resuming after a restart
+
+    private func rememberLive() {
+        let items = ctx.liveItems(show)
+        let id = show.item >= 0 && items.indices.contains(show.item) ? items[show.item].id : nil
+        let memory = LiveMemory(itemID: id, slide: show.slide, at: Self.nowMs)
+        if let data = try? JSONEncoder().encode(memory) { defaults.set(data, forKey: "liveMemory") }
+    }
+
+    private func loadResumeOffer() -> ResumeOffer? {
+        guard let data = defaults.data(forKey: "liveMemory"), let memory = try? JSONDecoder().decode(LiveMemory.self, from: data),
+              let r = memory.resumable(items: shownItems, slideCount: { id in library.songs.first { $0.id == id }?.slides.count ?? 0 }, now: Self.nowMs)
+        else { return nil }
+        return ResumeOffer(item: r.item, slide: r.slide, title: ctx.itemSong(r.item)?.title ?? "")
+    }
+
+    /// Goes live where the show was, without starting an announcement loop.
+    func resume() {
+        guard let offer = pendingResume else { return }
+        pendingResume = nil
+        go(offer.item, offer.slide, play: false)
+    }
+
+    func dismissResume() { pendingResume = nil }
 
     // MARK: playlist and services
 

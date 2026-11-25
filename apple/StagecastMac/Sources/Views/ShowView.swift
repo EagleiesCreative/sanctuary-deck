@@ -12,6 +12,7 @@ struct ShowView: View {
         let cards = ShowCards.cards(for: song, item: cardsItem, show: app.show)
         VStack(spacing: 8) {
             header
+            if let offer = app.pendingResume { resumeBanner(offer) }
             controls
             preview
             Divider()
@@ -37,6 +38,19 @@ struct ShowView: View {
             }
             Spacer()
         }
+    }
+
+    private func resumeBanner(_ offer: AppModel.ResumeOffer) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.counterclockwise")
+            Text("Resume “\(offer.title)” at slide \(offer.slide + 1)?").font(.callout)
+            Spacer()
+            Button("Resume") { app.resume() }.keyboardShortcut(.defaultAction)
+            Button("No thanks") { app.dismissResume() }
+        }
+        .buttonStyle(.bordered).controlSize(.small)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.12)))
     }
 
     private var controls: some View {
