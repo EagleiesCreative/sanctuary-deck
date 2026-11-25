@@ -79,18 +79,29 @@ func isIgnored(_ name: String) -> Bool {
 
 /// The id a file says it holds (the look has none and is always "look").
 func idIn(_ kind: ItemKind, _ json: String) -> String? {
+    // A half-downloaded file doesn't parse; skip it (the look too, which has no id of its own).
+    guard case .object(let o)? = try? JSONValue.parse(json) else { return nil }
     if kind == .look { return "look" }
-    guard case .object(let o)? = try? JSONValue.parse(json), case .string(let id)? = o["id"], isValidID(id) else { return nil }
+    guard case .string(let id)? = o["id"], isValidID(id) else { return nil }
     return id
 }
 
 public final class LibraryFolder: @unchecked Sendable {
     public let root: URL
     private let lock = NSLock()
+    /// Held for the whole of every write, delete, resolve, open and watcher scan, so a scan never sees
+    /// our own file before its hash is recorded (the Rust app holds one mutex the same way).
+    private let operationLock = NSRecursiveLock()
     /// Content hash of each file by path relative to the folder, as this computer last read or wrote it.
     private var hashes: [String: String] = [:]
 
     public init(root: URL) { self.root = root }
+
+    func exclusive<T>(_ body: () throws -> T) rethrows -> T {
+        operationLock.lock()
+        defer { operationLock.unlock() }
+        return try body()
+    }
 
     func knownHash(_ rel: String) -> String? { lock.withLock { hashes[rel] } }
     func setKnown(_ rel: String, _ hash: String?) { lock.withLock { hashes[rel] = hash } }
@@ -116,7 +127,8 @@ public final class LibraryFolder: @unchecked Sendable {
         let marker = root.appendingPathComponent(markerName)
         if let text = try? String(contentsOf: marker, encoding: .utf8) {
             var format = libraryFormat
-            if case .object(let o)? = try? JSONValue.parse(text), case .number(let n)? = o["format"] { format = Int(n) }
+            // Only a whole, non-negative number counts (like `as_u64` in Rust); anything else is read as format 1.
+            if case .object(let o)? = try? JSONValue.parse(text), case .number(let n)? = o["format"], let whole = Int(exactly: n), whole >= 0 { format = whole }
             if format > libraryFormat {
                 throw LibraryError("this folder has a library from a newer Stagecast (format \(format)); update Stagecast to use it")
             }
@@ -157,7 +169,9 @@ public final class LibraryFolder: @unchecked Sendable {
     }
 
     /// Opens the folder: sets it up if it's empty, then reads every item and conflict copy.
-    public func open() throws -> Snapshot {
+    public func open() throws -> Snapshot { try exclusive { try openLocked() } }
+
+    private func openLocked() throws -> Snapshot {
         try prepare()
         clearKnown()
         var snap = Snapshot()

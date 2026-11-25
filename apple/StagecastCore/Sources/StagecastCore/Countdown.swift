@@ -26,7 +26,7 @@ public struct Countdown: Codable, Sendable, Equatable {
 
 extension Countdown {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); name = c.opt("name") ?? "Countdown"; mode = c.opt("mode") ?? "duration"
         durationMs = c.opt("durationMs") ?? 300_000; untilTime = c.opt("untilTime") ?? "10:00"
         running = c.opt("running") ?? false; endsAt = c.opt("endsAt") ?? 0
@@ -35,11 +35,11 @@ extension Countdown {
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("name", name); try c.put("mode", mode); try c.put("durationMs", durationMs)
         try c.put("untilTime", untilTime); try c.put("running", running); try c.put("endsAt", endsAt)
         try c.put("remainingMs", remainingMs); try c.put("onStage", onStage); try c.put("onAudience", onAudience)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -48,7 +48,14 @@ public func untilEndsAt(_ hhmm: String, now: Double, calendar: Calendar = .curre
     let parts = hhmm.split(separator: ":", omittingEmptySubsequences: false).map { Int($0.trimmingCharacters(in: .whitespaces)) ?? 0 }
     let hour = parts.count > 0 ? parts[0] : 0, minute = parts.count > 1 ? parts[1] : 0
     let nowDate = Date(timeIntervalSince1970: now / 1000)
-    var target = calendar.date(byAdding: DateComponents(hour: hour, minute: minute), to: calendar.startOfDay(for: nowDate))!
+    // The wall-clock time of day (so "10:00" is 10:00 even on the day clocks change). A value like "25:00"
+    // rolls into the next day, as JavaScript's setHours does.
+    var target: Date
+    if (0..<24).contains(hour), (0..<60).contains(minute), let set = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: nowDate) {
+        target = set
+    } else {
+        target = calendar.date(byAdding: DateComponents(hour: hour, minute: minute), to: calendar.startOfDay(for: nowDate))!
+    }
     if target.timeIntervalSince1970 * 1000 <= now { target = calendar.date(byAdding: .day, value: 1, to: target)! }
     return target.timeIntervalSince1970 * 1000
 }

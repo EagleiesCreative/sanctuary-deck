@@ -45,6 +45,10 @@ extension LibraryFolder {
 
     /// Writes an item, unless its file changed since the version `base`.
     public func write(kind: ItemKind, id: String, json: String, base: String?, machine: String) throws -> WriteResult {
+        try exclusive { try writeLocked(kind: kind, id: id, json: json, base: base, machine: machine) }
+    }
+
+    private func writeLocked(kind: ItemKind, id: String, json: String, base: String?, machine: String) throws -> WriteResult {
         let rel = try relPath(kind, id)
         let text = try pretty(json)
         if kind != .look, idIn(kind, text) != id { throw LibraryError("the item's id doesn't match its file name: \(id)") }
@@ -70,6 +74,10 @@ extension LibraryFolder {
 
     /// Moves an item to the trash, unless it changed since `base` (then nothing moves).
     public func delete(kind: ItemKind, id: String, base: String?) throws -> WriteResult {
+        try exclusive { try deleteLocked(kind: kind, id: id, base: base) }
+    }
+
+    private func deleteLocked(kind: ItemKind, id: String, base: String?) throws -> WriteResult {
         let rel = try relPath(kind, id)
         guard let now = current(rel) else {
             setKnown(rel, nil)
@@ -90,6 +98,10 @@ extension LibraryFolder {
 
     /// Settles a conflict copy. `newID` is used by `keepBoth` for the separate item.
     public func resolve(kind: ItemKind, file: String, choice: Resolve, newID: String?) throws {
+        try exclusive { try resolveLocked(kind: kind, file: file, choice: choice, newID: newID) }
+    }
+
+    private func resolveLocked(kind: ItemKind, file: String, choice: Resolve, newID: String?) throws {
         if file.contains("/") || file.contains("\\") || isIgnored(file) { throw LibraryError("not a conflict file: \(file)") }
         let copy = kindDirectory(kind).appendingPathComponent(file)
         guard let json = try? String(contentsOf: copy, encoding: .utf8) else { throw LibraryError("could not read \(file)") }

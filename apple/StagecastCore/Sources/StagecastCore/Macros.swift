@@ -89,15 +89,15 @@ public struct Macro: Codable, Sendable, Equatable {
 }
 extension Macro {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); name = c.opt("name") ?? ""; color = c.opt("color") ?? "#555560"
         actions = try lenientList(c, "actions", as: MacroAction.self)
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("name", name); try c.put("color", color); try c.put("actions", actions)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 

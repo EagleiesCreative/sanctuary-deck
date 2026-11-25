@@ -21,6 +21,8 @@ public final class FolderWatcher: @unchecked Sendable {
     private var poll: DispatchSourceTimer?
     private var pending = false
     private var online = true
+    /// Bumped by every start, so a finished older stream can't tear down a newer one.
+    private var generation = 0
     private var lastConflicts: Set<String>
 
     public init(folder: LibraryFolder) {
@@ -30,7 +32,11 @@ public final class FolderWatcher: @unchecked Sendable {
 
     public func start() -> AsyncStream<Change> {
         AsyncStream { continuation in
+            var mine = 0
             self.queue.sync {
+                self.generation += 1
+                mine = self.generation
+                self.teardown()   // a second start replaces the first
                 self.continuation = continuation
                 self.watchDirectories()
                 let timer = DispatchSource.makeTimerSource(queue: self.queue)
@@ -39,14 +45,22 @@ public final class FolderWatcher: @unchecked Sendable {
                 timer.resume()
                 self.poll = timer
             }
+            let generation = mine
             continuation.onTermination = { [weak self] _ in
                 guard let watcher = self else { return }
-                watcher.queue.async { watcher.teardown() }
+                // Only the newest stream may tear the watcher down; an older one finishing must not.
+                watcher.queue.async { if watcher.generation == generation { watcher.teardown() } }
             }
         }
     }
 
     public func stop() { queue.sync { teardown() } }
+
+    deinit {
+        sources.forEach { $0.cancel() }
+        poll?.cancel()
+        continuation?.finish()
+    }
 
     /// Runs on the queue. Safe to call twice (finishing the stream calls it again).
     private func teardown() {
@@ -94,7 +108,9 @@ public final class FolderWatcher: @unchecked Sendable {
     }
 
     /// Compares the folder with what this computer knows.
-    func scanChanges() -> [Change] {
+    func scanChanges() -> [Change] { folder.exclusive { scanChangesLocked() } }
+
+    private func scanChangesLocked() -> [Change] {
         var out: [Change] = []
         for kind in ItemKind.allCases {
             let dir = folder.kindDirectory(kind)

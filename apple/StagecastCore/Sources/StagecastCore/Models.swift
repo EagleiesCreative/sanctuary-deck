@@ -10,14 +10,14 @@ public struct BoxFrame: Codable, Sendable, Equatable {
 }
 extension BoxFrame {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        let c = try Reader(decoder)
         x = try c.need("x"); y = try c.need("y"); w = try c.need("w"); h = try c.need("h")
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("x", x); try c.put("y", y); try c.put("w", w); try c.put("h", h)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -45,7 +45,7 @@ public struct Theme: Codable, Sendable, Equatable {
 extension Theme {
     /// Missing fields take the defaults, as `{...DEFAULT_THEME, ...theme}` does in the Windows app.
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         let d = Theme.default
         font = c.opt("font") ?? d.font; size = c.opt("size") ?? d.size; color = c.opt("color") ?? d.color
         shadow = c.opt("shadow") ?? d.shadow; align = c.opt("align") ?? d.align; valign = c.opt("valign") ?? d.valign
@@ -55,12 +55,12 @@ extension Theme {
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("font", font); try c.put("size", size); try c.put("color", color); try c.put("shadow", shadow)
         try c.put("align", align); try c.put("valign", valign); try c.put("bold", bold); try c.put("italic", italic)
         try c.put("upper", upper); try c.put("lineHeight", lineHeight); try c.put("tracking", tracking)
         try c.put("outline", outline); try c.put("outlineColor", outlineColor)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -88,14 +88,14 @@ public struct TextPreset: Codable, Sendable, Equatable {
 }
 extension TextPreset {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); name = c.opt("name") ?? ""; style = c.opt("style") ?? Theme.default
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("name", name); try c.put("style", style)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -108,15 +108,15 @@ public struct LibraryLook: Codable, Sendable, Equatable {
 }
 extension LibraryLook {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        let c = try Reader(decoder)
         theme = try c.need("theme")
         presets = ((try? lenientList(c, "presets", as: TextPreset.self)) ?? [])
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("theme", theme); try c.put("presets", presets)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -165,14 +165,14 @@ public struct SlideMedia: Codable, Sendable, Equatable {
 }
 extension SlideMedia {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = c.opt("id"); kind = try c.need("kind"); path = try c.need("path"); name = c.opt("name") ?? ""
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("kind", kind); try c.put("path", path); try c.put("name", name)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -187,16 +187,16 @@ public struct SlideAudio: Codable, Sendable, Equatable {
 }
 extension SlideAudio {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         path = try c.need("path"); name = c.opt("name") ?? ""
         volume = c.opt("volume"); loop = c.opt("loop"); fadeMusic = c.opt("fadeMusic")
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("path", path); try c.put("name", name); try c.put("volume", volume)
         try c.put("loop", loop); try c.put("fadeMusic", fadeMusic)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -211,14 +211,14 @@ public struct TextBox: Codable, Sendable, Equatable {
 }
 extension TextBox {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); text = c.opt("text") ?? ""; frame = c.opt("frame") ?? .standard; style = c.opt("style")
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("text", text); try c.put("frame", frame); try c.put("style", style)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -239,7 +239,7 @@ public struct Slide: Codable, Sendable, Equatable {
 }
 extension Slide {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); text = try c.need("text"); label = c.opt("label") ?? ""
         footer = c.opt("footer"); bg = c.opt("bg"); frame = c.opt("frame"); presetId = c.opt("presetId")
         style = c.opt("style"); audio = c.opt("audio"); media = c.opt("media")
@@ -247,11 +247,11 @@ extension Slide {
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("label", label); try c.put("text", text); try c.put("footer", footer)
         try c.put("bg", bg); try c.put("frame", frame); try c.put("boxes", boxes); try c.put("presetId", presetId)
         try c.put("style", style); try c.put("audio", audio); try c.put("media", media)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -263,14 +263,14 @@ public struct AutoAdvance: Codable, Sendable, Equatable {
 }
 extension AutoAdvance {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         seconds = try c.need("seconds"); loop = c.opt("loop") ?? false
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("seconds", seconds); try c.put("loop", loop)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -291,7 +291,7 @@ public struct Song: Codable, Sendable, Equatable {
 }
 extension Song {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); title = try c.need("title"); author = c.opt("author") ?? ""
         slides = try lenientList(c, "slides", as: Slide.self)
         kind = c.opt("kind"); bg = c.opt("bg"); presetId = c.opt("presetId"); style = c.opt("style")
@@ -299,11 +299,11 @@ extension Song {
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("kind", kind); try c.put("title", title); try c.put("author", author)
         try c.put("slides", slides); try c.put("bg", bg); try c.put("presetId", presetId); try c.put("style", style)
         try c.put("mediaId", mediaId); try c.put("advance", advance)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -315,14 +315,14 @@ public struct SectionHeader: Codable, Sendable, Equatable {
 }
 extension SectionHeader {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         title = c.opt("title") ?? ""; color = c.opt("color") ?? "#555560"
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("title", title); try c.put("color", color)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -337,14 +337,14 @@ public struct PlaylistItem: Codable, Sendable, Equatable {
 }
 extension PlaylistItem {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); songId = c.opt("songId"); header = c.opt("header"); macroId = c.opt("macroId")
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("songId", songId); try c.put("header", header); try c.put("macroId", macroId)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }
 
@@ -360,15 +360,15 @@ public struct Service: Codable, Sendable, Equatable {
 }
 extension Service {
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: DynamicKey.self)
+        var c = try Reader(decoder)
         id = try c.need("id"); name = try c.need("name"); date = c.opt("date"); updatedAt = c.opt("updatedAt") ?? 0
         items = try lenientList(c, "items", as: PlaylistItem.self)
         extra = try c.extras(Self.known)
     }
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: DynamicKey.self)
+        var c = Writer(encoder)
         try c.put("id", id); try c.put("name", name); try c.put("date", date)
         try c.put("items", items); try c.put("updatedAt", updatedAt)
-        try c.putExtras(extra, known: Self.known)
+        try c.putExtras(extra)
     }
 }

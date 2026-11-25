@@ -15,7 +15,7 @@ public func nextAuto(slide: Int, count: Int, loop: Bool) -> Int? {
 /// Cleans a typed "advance every" value: whole seconds, at least the minimum; empty or 0 means off.
 public func advanceSeconds(_ raw: String) -> Int? {
     let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, let value = Double(text), value.isFinite else { return nil }
-    let n = Int(value.rounded())
-    return n <= 0 ? nil : max(minAdvanceSeconds, n)
+    // Anything under half a second rounds to 0 (off); anything absurd is capped (about 31 years) so it can't overflow.
+    guard !text.isEmpty, let value = Double(text), value.isFinite, value >= 0.5 else { return nil }
+    return max(minAdvanceSeconds, Int(min(value.rounded(), 1_000_000_000)))
 }
