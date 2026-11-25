@@ -372,3 +372,27 @@ extension Service {
         try c.putExtras(extra)
     }
 }
+
+// Public initializers for models the apps create (the decoders above are how files are read).
+
+extension SectionHeader {
+    public init(title: String, color: String) { self.init(title: title, color: color, extra: [:]) }
+}
+
+extension PlaylistItem {
+    public init(id: String, songId: String? = nil, header: SectionHeader? = nil, macroId: String? = nil) {
+        self.init(id: id, songId: songId, header: header, macroId: macroId, extra: [:])
+    }
+}
+
+extension Service {
+    public init(id: String, name: String, date: String?, items: [PlaylistItem], updatedAt: Double) {
+        self.init(id: id, name: name, date: date, items: items, updatedAt: updatedAt, extra: [:])
+    }
+}
+
+extension LibraryLook {
+    public init(theme: Theme, presets: [TextPreset]) { self.init(theme: theme, presets: presets, extra: [:]) }
+    /// A new library's look: the default theme and the starting presets.
+    public static var standard: LibraryLook { LibraryLook(theme: .default, presets: TextPreset.defaults) }
+}
