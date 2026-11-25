@@ -60,6 +60,24 @@ import Testing
         #expect(!p.rowsDiffering(from: (0x11, 0x22, 0x33)).isEmpty)
     }
 
+    @Test func textIsDrawnInTheThemeColour() throws {
+        // White on a dark background: some pixels are bright, none are tinted.
+        let white = try #require(render(SlideView(frame: frame("Hello World") { $0.theme.color = "#ffffff"; $0.theme.shadow = false }), w: 640, h: 360))
+        let brightest = (0..<white.h).flatMap { y in (0..<white.w).map { x in white.rgb(x, y) } }.map { $0.0 + $0.1 + $0.2 }.max() ?? 0
+        #expect(brightest > 3 * 200)
+        // Red text: red channel high, green and blue low at the strongest red pixel.
+        let red = try #require(render(SlideView(frame: frame("Hello World", bg: .color("#000000")) { $0.theme.color = "#ff0000"; $0.theme.shadow = false }), w: 640, h: 360))
+        let reddest = (0..<red.h).flatMap { y in (0..<red.w).map { x in red.rgb(x, y) } }.max { $0.0 < $1.0 }!
+        #expect(reddest.0 > 200 && reddest.1 < 60 && reddest.2 < 60)
+    }
+
+    @Test func outlineAndShadowDoNotChangeTheFillColour() throws {
+        let p = try #require(render(SlideView(frame: frame("Hello World", bg: .color("#000000")) { $0.theme.color = "#ffffff"; $0.theme.outline = 0.3; $0.theme.outlineColor = "#0000ff"; $0.theme.shadow = true }), w: 640, h: 360))
+        let pixels = (0..<p.h).flatMap { y in (0..<p.w).map { x in p.rgb(x, y) } }
+        #expect(pixels.contains { $0.0 > 200 && $0.1 > 200 && $0.2 > 200 })       // white fill
+        #expect(pixels.contains { $0.2 > 150 && $0.0 < 60 && $0.1 < 60 })          // blue outline
+    }
+
     @Test func textAtTheTopSitsInTheTopHalf() throws {
         let top = try #require(render(SlideView(frame: frame("Top") { $0.theme.valign = "top" })))
         let rows = top.rowsDiffering(from: (0x11, 0x22, 0x33))

@@ -6,7 +6,7 @@ import StagecastCore
 /// installed on this Mac: the first family that exists wins, then the system font.
 enum Fonts {
     nonisolated(unsafe) private static let cache = NSCache<NSString, NSFont>()
-    nonisolated(unsafe) private static let installed: Set<String> = Set(NSFontManager.shared.availableFontFamilies)
+    private static let installed: Set<String> = Set(NSFontManager.shared.availableFontFamilies)
 
     static func font(css: String, px: Double, bold: Bool, italic: Bool) -> NSFont {
         let key = "\(css)|\(px)|\(bold)|\(italic)" as NSString

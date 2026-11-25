@@ -51,7 +51,9 @@ enum SlideDrawing {
     static func draw(_ block: TextBlock, in cg: CGContext, frameH: Double) {
         let t = block.theme
         let font = Fonts.font(css: t.font, px: block.px, bold: t.bold, italic: t.italic)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .kern: t.tracking * block.px]
+        // Without this CoreText paints its own default (black) and ignores the fill colour set below.
+        let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .kern: t.tracking * block.px, fromContext: true]
         let fill = (NSColor(hex: t.color) ?? .white).cgColor
         let outlineColor = (NSColor(hex: t.outlineColor) ?? .black).cgColor
         let outline = t.outline / 100 * frameH
