@@ -95,6 +95,7 @@ public final class LibraryFolder: @unchecked Sendable {
     func knownHash(_ rel: String) -> String? { lock.withLock { hashes[rel] } }
     func setKnown(_ rel: String, _ hash: String?) { lock.withLock { hashes[rel] = hash } }
     func clearKnown() { lock.withLock { hashes.removeAll() } }
+    func knownPaths() -> [String] { lock.withLock { Array(hashes.keys) } }
 
     func relPath(_ kind: ItemKind, _ id: String) throws -> String {
         guard let dir = kind.directory else { return lookName }
