@@ -8,6 +8,7 @@ public enum OverlayPosition: String, Codable, Sendable { case tl, tr, bl, br, ce
 
 public struct Rect: Sendable, Equatable {
     public var x: Double, y: Double, w: Double, h: Double
+    public init(x: Double, y: Double, w: Double, h: Double) { self.x = x; self.y = y; self.w = w; self.h = h }
 }
 
 /// Width of a string in pixels, for the font currently set.
@@ -124,4 +125,83 @@ public func themeFor(_ global: Theme, presets: [TextPreset], song: Song?, slide:
     if let p = preset(slide?.presetId) { t = p }
     if let s = slide?.style { t = t.applying(s) }
     return t
+}
+
+// MARK: - where the lines of a slide go (the geometry of drawBlock / drawLines in canvas-render.ts)
+
+/// One line of text: `x` is where it starts, `y` the middle of its line box, in pixels.
+public struct PlacedLine: Sendable, Equatable {
+    public var text: String
+    public var x: Double
+    public var y: Double
+}
+
+/// A block of lines in one style, already shrunk to fit and positioned. `px` is the font size in pixels.
+public struct TextBlock: Sendable, Equatable {
+    public var px: Double
+    public var theme: Theme
+    public var lines: [PlacedLine]
+    public var alpha: Double = 1
+}
+
+public struct SlideLayout: Sendable, Equatable {
+    public var blocks: [TextBlock]
+    public var footer: TextBlock?
+}
+
+private let footerSize = 3.6      // .sc-footer font-size, % of height
+private let footerOffset = 5.0    // .sc-footer bottom, %
+private let footerTracking = 0.04
+private let footerAlpha = 0.8
+
+/// Places lines in a box by the theme's alignment; `top` is where the first line box starts.
+private func place(_ lines: [String], theme: Theme, rect: Rect, top: Double, px: Double, measure: Measure) -> [PlacedLine] {
+    let lh = px * theme.lineHeight
+    return lines.enumerated().map { i, line in
+        let width = measure(line)
+        let x = theme.align == "left" ? rect.x : theme.align == "right" ? rect.x + rect.w - width : rect.x + (rect.w - width) / 2
+        return PlacedLine(text: line, x: x, y: top + (Double(i) + 0.5) * lh)
+    }
+}
+
+/// One text block, shrunk to fit its box and placed by the theme's vertical alignment.
+/// `measureAt(theme, px)` measures strings in that font at that pixel size.
+public func layoutBlock(_ text: String, theme: Theme, rect: Rect, frameH: Double, measureAt: (Theme, Double) -> Measure) -> TextBlock {
+    let shown = theme.upper ? text.uppercased() : text
+    let fit = fitSize(shown, maxSize: theme.size, box: (w: rect.w, h: rect.h), frameH: frameH, lineHeight: theme.lineHeight) { measureAt(theme, $0) }
+    let px = (fit.size / 100) * frameH
+    let height = Double(fit.lines.count) * px * theme.lineHeight
+    let top = theme.valign == "top" ? rect.y : theme.valign == "bottom" ? rect.y + rect.h - height : rect.y + (rect.h - height) / 2
+    return TextBlock(px: px, theme: theme, lines: place(fit.lines, theme: theme, rect: rect, top: top, px: px, measure: measureAt(theme, px)))
+}
+
+/// The small centred line at the bottom of a slide (a scripture reference).
+public func layoutFooter(_ footer: String, theme: Theme, w: Double, h: Double, measureAt: (Theme, Double) -> Measure) -> TextBlock {
+    var t = theme
+    t.align = "center"
+    t.tracking += footerTracking
+    let px = (footerSize / 100) * h
+    let shown = theme.upper ? footer.uppercased() : footer
+    let rect = Rect(x: (6 / 100) * w, y: 0, w: w * (1 - (2 * 6) / 100), h: h)
+    let measure = measureAt(t, px)
+    let lines = wrapLines(shown, maxWidth: rect.w, measure: measure)
+    let height = Double(lines.count) * px * t.lineHeight
+    let top = h - (footerOffset / 100) * h - height
+    return TextBlock(px: px, theme: t, lines: place(lines, theme: t, rect: rect, top: top, px: px, measure: measure), alpha: footerAlpha)
+}
+
+/// Every text block of a frame (the main text, extra boxes, the footer). Nothing during a blackout or
+/// while the text is cleared.
+public func layoutSlide(frame: Frame, w: Double, h: Double, measureAt: (Theme, Double) -> Measure) -> SlideLayout {
+    if frame.blackout || frame.clearText { return SlideLayout(blocks: [], footer: nil) }
+    var blocks: [TextBlock] = []
+    if !frame.text.isEmpty {
+        let rect = boxRect(frame.textFrame, hasFooter: !frame.footer.isEmpty && frame.textFrame == nil, w: w, h: h)
+        blocks.append(layoutBlock(frame.text, theme: frame.theme, rect: rect, frameH: h, measureAt: measureAt))
+    }
+    for box in frame.boxes where !box.text.isEmpty {
+        blocks.append(layoutBlock(box.text, theme: box.theme, rect: boxRect(box.frame, hasFooter: false, w: w, h: h), frameH: h, measureAt: measureAt))
+    }
+    let footer = frame.footer.isEmpty ? nil : layoutFooter(frame.footer, theme: frame.theme, w: w, h: h, measureAt: measureAt)
+    return SlideLayout(blocks: blocks, footer: footer)
 }
