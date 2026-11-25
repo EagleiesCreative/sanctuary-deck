@@ -9,7 +9,8 @@ import Testing
         #expect(KeyAction.from(.left) == .prev && KeyAction.from(.pageUp) == .prev)
         #expect(KeyAction.from(.character("b")) == .blackout && KeyAction.from(.character("B")) == .blackout)
         #expect(KeyAction.from(.character("c")) == .clearText)
-        #expect(KeyAction.from(.escape) == .clearSlide)
+        #expect(KeyAction.from(.escape, modifiers: .shift) == .clearSlide)
+        #expect(KeyAction.from(.escape) == nil)                              // a reflex Esc must never clear the screen
         #expect(KeyAction.from(.character("x")) == nil && KeyAction.from(.character("")) == nil)
     }
 

@@ -13,6 +13,8 @@ final class AppModel {
     var message = ""
     private(set) var frame = Frame.empty
     private(set) var lastError: String?
+    /// Where the remembered library folder should be, when it is not there now (the first-run panel offers "Try again").
+    private(set) var unavailablePath: String?
     /// Where the show was when the app last quit, offered at start (nil once answered or after any move).
     private(set) var pendingResume: ResumeOffer?
 
@@ -26,6 +28,7 @@ final class AppModel {
     /// How the announcement loop waits (replaced by tests with a clock they wind by hand).
     @ObservationIgnored var sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     @ObservationIgnored private var advanceTask: Task<Void, Never>?
+    @ObservationIgnored private var didStart = false
     @ObservationIgnored var prefs: Preferences
     @ObservationIgnored private let defaults: UserDefaults
     /// The id of the live playlist entry, noted before a service changes elsewhere so it can be found again.
@@ -89,9 +92,27 @@ final class AppModel {
         UserDefaults.standard.string(forKey: "StagecastLibrary").map { URL(fileURLWithPath: $0) }
     }
 
-    /// Opens the folder given on the command line, else the remembered one.
+    /// Opens the folder given on the command line, else the remembered one. Runs once: a second window
+    /// asking again must not reset the live show.
     func start() async {
-        if let url = Self.launchFolder ?? FolderAccess.restore(defaults: defaults) { await openLibrary(url) }
+        guard !didStart else { return }
+        didStart = true
+        if let url = Self.launchFolder { await openLibrary(url); return }
+        switch FolderAccess.restore(defaults: defaults) {
+        case .none: break
+        case .ready(let url): await openLibrary(url)
+        case .unavailable(let path):
+            unavailablePath = path
+            lastError = "The library folder isn't available\(path.isEmpty ? "" : ": \(path)"). If it is on a drive or a sync app that has not started, try again once it has."
+        }
+    }
+
+    /// "Try again" on the first-run panel.
+    func retryLibrary() async {
+        didStart = false
+        unavailablePath = nil
+        lastError = nil
+        await start()
     }
 
     func openLibrary(_ url: URL) async {
@@ -103,10 +124,12 @@ final class AppModel {
             return
         }
         lastError = nil
+        unavailablePath = nil
         stopAdvance()
         show = ShowState()
         shownServiceID = defaultService(library.services, today: isoDay(Date(), calendar: Self.utc))?.id ?? ""
-        rebuildFrame(push: false)
+        // A different library starts with a blank screen: the outputs must not keep showing the old one's slide.
+        rebuildFrame(push: true)
         pendingResume = loadResumeOffer()
     }
 
@@ -149,6 +172,18 @@ final class AppModel {
     /// Going live on a presentation starts its announcement loop, if it has one.
     func goLive(item: Int, slide: Int) { go(item, slide, play: true) }
 
+    /// A slide card was clicked. A card of the live song while another service is shown steps within that song
+    /// instead of looking the position up in the shown service.
+    func openSlide(_ slide: Int, item: Int, fromLive: Bool) {
+        if fromLive, show.item >= 0, !ctx.liveOnShown(show) {
+            stopAdvance()
+            show.jumpToSlide(slide, in: ctx)
+            afterMove(play: false)
+        } else {
+            goLive(item: item, slide: slide)
+        }
+    }
+
     /// Next starts a loop only when it moves onto another presentation; a step within one is manual and stops it.
     func next() {
         stopAdvance()
@@ -186,15 +221,24 @@ final class AppModel {
 
     /// A presentation with "advance every N seconds" steps to its next slide by itself (and loops, if set).
     private func scheduleAdvance() {
-        guard show.item >= 0, let song = ctx.itemSong(show.item), let advance = song.advance, !song.slides.isEmpty,
-              let to = nextAuto(slide: show.slide, count: song.slides.count, loop: advance.loop) else { return }
-        let item = show.item
+        guard show.item >= 0, ctx.liveOnShown(show), shownItems.indices.contains(show.item), let song = ctx.itemSong(show.item),
+              let advance = song.advance, !song.slides.isEmpty,
+              nextAuto(slide: show.slide, count: song.slides.count, loop: advance.loop) != nil else { return }
+        let entryID = shownItems[show.item].id           // the entry, not its position: a drag moves the position
         let seconds = advance.seconds
         advanceTask = Task { [weak self] in
             do { try await self?.sleep(.seconds(seconds)) } catch { return }
             guard !Task.isCancelled, let self else { return }
-            self.go(item, to, play: true)
+            self.advance(entryID: entryID)
         }
+    }
+
+    /// The loop's timer fired. It follows its own entry; if that entry is gone, or another service is shown now, it stops.
+    private func advance(entryID: String) {
+        guard ctx.liveOnShown(show), let index = shownItems.firstIndex(where: { $0.id == entryID }),
+              let song = ctx.itemSong(index), let advance = song.advance,
+              let to = nextAuto(slide: show.slide, count: song.slides.count, loop: advance.loop) else { return }
+        go(index, to, play: true)
     }
 
     // MARK: resuming after a restart

@@ -126,16 +126,73 @@ enum TestLibrary {
         #expect(m.shownItems.map(\.songId) == ["b", "a", "b"] && m.show.selected == 0)
     }
 
-    @Test func folderAccessRemembersRestoresAndForgetsAStaleFolder() throws {
+    @Test func folderAccessRemembersRestoresAndKeepsAMissingFolderForLater() throws {
         let defaults = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        #expect(FolderAccess.restore(defaults: defaults) == .none)
         let root = try TestLibrary.make(withContent: false)
         try FolderAccess.remember(root, defaults: defaults)
-        #expect(FolderAccess.restore(defaults: defaults)?.standardizedFileURL.path == root.standardizedFileURL.path)
-        try FileManager.default.removeItem(at: root)
-        #expect(FolderAccess.restore(defaults: defaults) == nil && defaults.data(forKey: "libraryBookmark") == nil)
+        guard case .ready(let url) = FolderAccess.restore(defaults: defaults) else { Issue.record("expected ready"); return }
+        #expect(url.standardizedFileURL.path == root.standardizedFileURL.path)
+        try FileManager.default.removeItem(at: root)          // an unmounted drive or a Drive folder that has not started yet
+        guard case .unavailable = FolderAccess.restore(defaults: defaults) else { Issue.record("expected unavailable"); return }
+        #expect(defaults.data(forKey: "libraryBookmark") != nil)   // never forgotten automatically
         let parent = FileManager.default.temporaryDirectory.appendingPathComponent("parent-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
         let made = try FolderAccess.createNew(in: parent, named: "Church/Library")
         #expect(made.lastPathComponent == "Church-Library" && FileManager.default.fileExists(atPath: made.path))
+    }
+
+    // Important I3: starting twice (a second window) must not reset the live show, and a new folder clears the outputs.
+    @Test func startingAgainDoesNotResetTheLiveShow() async throws {
+        let d = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        let root = try TestLibrary.make()
+        try FolderAccess.remember(root, defaults: d)
+        let m = AppModel(defaults: d, machine: "t")
+        await m.start()
+        m.goLive(item: 0, slide: 1)
+        await m.start()                                        // what a second window's task does
+        #expect(m.show.item == 0 && m.show.slide == 1 && m.frame.text == "a text 1")
+    }
+
+    @Test func openingAnotherLibraryBlanksTheOutputsAndTheOperatorView() async throws {
+        let m = model()
+        var frames: [Frame] = []
+        m.onFrame = { frames.append($0) }
+        await m.openLibrary(try TestLibrary.make())
+        m.goLive(item: 0, slide: 1)
+        await m.openLibrary(try TestLibrary.make())
+        #expect(m.show.item == -1 && frames.last == Frame.empty)
+    }
+
+    // Important I5: a library folder that is not there at launch is explained, and remembered.
+    @Test func aMissingFolderAtLaunchIsExplainedAndTheBookmarkKept() async throws {
+        let d = UserDefaults(suiteName: "test-\(UUID().uuidString)")!
+        let root = try TestLibrary.make(withContent: false)
+        try FolderAccess.remember(root, defaults: d)
+        try FileManager.default.removeItem(at: root)
+        let m = AppModel(defaults: d, machine: "t")
+        await m.start()
+        #expect(m.needsFolder && m.lastError?.contains("isn't available") == true && m.unavailablePath != nil)
+        #expect(d.data(forKey: "libraryBookmark") != nil)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FolderAccess.remember(root, defaults: d)
+        await m.retryLibrary()
+        #expect(!m.needsFolder && m.unavailablePath == nil && m.lastError == nil)
+    }
+
+    // Important I2: slide cards of the live song while another service is shown.
+    @Test func clickingALiveSongsCardWhileAnotherServiceIsShownStaysInThatSong() async throws {
+        let m = model()
+        await m.openLibrary(try TestLibrary.make())
+        m.goLive(item: 0, slide: 0)
+        m.newService(name: "Evening", date: "2099-02-02")      // now another service is shown; Alpha stays live
+        #expect(m.show.selected == -1 && !m.ctx.liveOnShown(m.show))
+        m.openSlide(1, item: m.show.item, fromLive: true)
+        #expect(m.frame.songTitle == "Alpha" && m.frame.text == "a text 1" && m.show.serviceID == "sun")
+        let cards = ShowCards.cards(for: m.ctx.liveSong(m.show), item: m.show.item, show: m.show, liveHere: true)
+        #expect(cards.map(\.isLive) == [false, true])
+        m.addToPlaylist(songID: "b")                           // a highlighted entry of the SHOWN service is never marked live by index
+        let shownCards = ShowCards.cards(for: m.selectedSong, item: m.show.selected, show: m.show, liveHere: m.ctx.liveOnShown(m.show))
+        #expect(shownCards.allSatisfy { !$0.isLive })
     }
 }

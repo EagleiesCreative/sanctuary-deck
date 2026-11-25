@@ -37,6 +37,9 @@ public final class LibraryStore {
     @ObservationIgnored private var pending: [String: Pending] = [:]
     @ObservationIgnored private var inFlight: Set<String> = []
     @ObservationIgnored private var busyOps = 0
+    @ObservationIgnored private var conflictsGeneration = 0
+    /// How many writes were sent (tests use it to check that a failing write backs off).
+    @ObservationIgnored private(set) var writeAttempts = 0
     @ObservationIgnored private var lastIncoming: Date?
     @ObservationIgnored private var offline = false
     @ObservationIgnored private var failure: String?
@@ -49,15 +52,20 @@ public final class LibraryStore {
     /// Opens a library folder (setting it up if it is empty). `watch: false` skips the live watcher
     /// (used by tests that need to control timing).
     public func open(folder url: URL, watch: Bool = true) async throws {
-        close()
+        // Edits still on their way go to the folder they were made in before another one is opened.
+        if folder != nil { await flush() }
         let f = LibraryFolder(root: url)
         let snapshot: Snapshot
         do { snapshot = try await Task.detached { try f.open() }.value }
         catch {
-            failure = (error as? LibraryError)?.message ?? error.localizedDescription
-            updateStatus()
+            // A failed change leaves the folder that is open as it was; only with nothing open is the error the status.
+            if folder == nil {
+                failure = (error as? LibraryError)?.message ?? error.localizedDescription
+                updateStatus()
+            }
             throw error
         }
+        close()
         folder = f
         folderURL = url
         failure = nil
@@ -164,6 +172,7 @@ public final class LibraryStore {
         for key in Array(pending.keys) where !inFlight.contains(key) {
             guard let change = pending.removeValue(forKey: key) else { continue }
             inFlight.insert(key)
+            writeAttempts += 1
             let (kind, id) = parse(key)
             let base = hashes[key]
             let machine = machine
@@ -191,14 +200,31 @@ public final class LibraryStore {
             failure = nil
             // Someone else saved first: theirs becomes the item, ours is kept as a conflict copy.
             take(kind, id, json: theirsJSON, hash: theirsHash)
+            // An edit queued behind this one was made on top of a version that no longer exists. It must not
+            // overwrite theirs either: it becomes a conflict copy of its own (a queued delete is dropped).
+            if let queued = pending.removeValue(forKey: key), case .write(let json) = queued, let folder { saveAsConflictCopy(folder, kind, id, json) }
             if let folder { refreshConflicts(folder) }
         case .failure(let error):
             failure = (error as? LibraryError)?.message ?? error.localizedDescription
             if pending[key] == nil { pending[key] = change }
             scheduleRetry()
+            updateStatus()
+            return          // the retry timer resends; sending again here would loop at full speed
         }
         updateStatus()
         pump()
+    }
+
+    /// Saves a version that lost a race as a conflict copy without touching the item (a write against a hash that never matches).
+    private func saveAsConflictCopy(_ folder: LibraryFolder, _ kind: ItemKind, _ id: String, _ json: String) {
+        busyOps += 1
+        let machine = machine
+        Task {
+            _ = await Task.detached { try? folder.write(kind: kind, id: id, json: json, base: "stale", machine: machine) }.value
+            refreshConflicts(folder)
+            busyOps -= 1
+            updateStatus()
+        }
     }
 
     private func scheduleRetry() {
@@ -214,9 +240,12 @@ public final class LibraryStore {
 
     private func refreshConflicts(_ folder: LibraryFolder) {
         busyOps += 1
+        conflictsGeneration += 1
+        let generation = conflictsGeneration
         Task {
             let list = await Task.detached { folder.conflicts() }.value
-            conflicts = list
+            // Reads can finish out of order; only the one started last may set the list (it saw the most files).
+            if generation == conflictsGeneration { conflicts = list }
             busyOps -= 1
             updateStatus()
         }
@@ -236,9 +265,12 @@ public final class LibraryStore {
         }
     }
 
-    private func handle(_ change: Change) {
+    func handle(_ change: Change) {
         switch change {
         case .item(let kind, let id, let json, let hash):
+            // A write of ours for this item is queued or on its way: leave it. Its answer settles who wins.
+            let k = key(kind, id)
+            if pending[k] != nil || inFlight.contains(k) { return }
             take(kind, id, json: json, hash: hash)
         case .conflictsChanged:
             if let folder { refreshConflicts(folder) }

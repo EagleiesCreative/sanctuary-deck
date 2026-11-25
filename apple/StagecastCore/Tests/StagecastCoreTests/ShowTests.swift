@@ -152,3 +152,45 @@ enum ShowFixture {
         #expect(ctx.liveOnShown(ShowState()))
     }
 }
+
+@Suite struct ShowReviewTests {
+    func ctx(_ items: [PlaylistItem], songs: [Song]) -> ShowContext {
+        ShowContext(playlist: items, services: [], songs: songs, shownServiceID: "svc")
+    }
+
+    @Test func nextAndPreviousStepOverASongWithNoSlides() {
+        let c = ctx([ShowFixture.item("i-a", song: "a"), ShowFixture.item("i-e", song: "empty"), ShowFixture.item("i-b", song: "b")],
+                    songs: [ShowFixture.song("a", slides: 1), ShowFixture.song("empty", slides: 0), ShowFixture.song("b", slides: 1)])
+        var show = ShowState()
+        show.goLive(item: 0, slide: 0, in: c)
+        show.next(in: c); #expect((show.item, show.slide) == (2, 0))
+        show.prev(in: c); #expect((show.item, show.slide) == (0, 0))
+        #expect(c.stepItem(from: 0, dir: 1) == 2 && c.stepItem(from: 2, dir: -1) == 0)
+    }
+
+    @Test func theFirstSongSkipsAnEmptyOne() {
+        let c = ctx([ShowFixture.item("i-e", song: "empty"), ShowFixture.item("i-a", song: "a")], songs: [ShowFixture.song("empty", slides: 0), ShowFixture.song("a", slides: 1)])
+        #expect(c.firstSong == 1)
+        var show = ShowState(selected: 0)                // highlighted entry has no slides: Next starts at the first real song
+        show.next(in: c)
+        #expect(show.item == 1)
+    }
+
+    @Test func jumpToASlideOfTheLiveSongWhileAnotherServiceIsShown() {
+        let shown = ShowFixture.context()                                   // "svc" shown; service "other" has one item: song c (1 slide)
+        var items = shown
+        items.services[1].items = [ShowFixture.item("o1", song: "b")]       // other: song b (3 slides)
+        var show = ShowState(item: 0, slide: 0, blackout: true, serviceID: "other")
+        show.jumpToSlide(2, in: items)
+        #expect(show.item == 0 && show.slide == 2 && show.serviceID == "other" && !show.blackout)
+        show.jumpToSlide(9, in: items)
+        #expect(show.slide == 2)
+        var here = ShowState()
+        here.goLive(item: 1, slide: 0, in: shown)
+        here.jumpToSlide(1, in: shown)
+        #expect(here.item == 1 && here.slide == 1 && here.serviceID == "svc")
+        var nothing = ShowState()
+        nothing.jumpToSlide(0, in: shown)
+        #expect(nothing == ShowState())
+    }
+}

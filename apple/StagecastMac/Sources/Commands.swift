@@ -27,12 +27,13 @@ enum KeyAction: Equatable {
     case next, prev, blackout, clearText, clearSlide
 
     /// Command, Option and Control combinations are never shortcuts (they belong to menus and the system).
+    /// Clearing the slide needs Shift+Esc: a plain Esc is pressed by reflex (to dismiss something) and must not blank the screen.
     static func from(_ key: PressedKey, modifiers: NSEvent.ModifierFlags = []) -> KeyAction? {
         if !modifiers.intersection([.command, .option, .control]).isEmpty { return nil }
         switch key {
         case .right, .space, .pageDown: return .next
         case .left, .pageUp: return .prev
-        case .escape: return .clearSlide
+        case .escape: return modifiers.contains(.shift) ? .clearSlide : nil
         case .character(let c):
             switch c.lowercased() {
             case "b": return .blackout
@@ -114,7 +115,7 @@ struct ShowCommands: Commands {
 struct KeysHelpView: View {
     private let rows: [(String, String)] = [
         ("→  Space  Page Down", "Next slide"), ("←  Page Up", "Previous slide"), ("B", "Blackout on or off"),
-        ("C", "Hide or show the text"), ("Esc", "Clear the slide"), ("Double-click a song", "Add it to the playlist"),
+        ("C", "Hide or show the text"), ("Shift+Esc", "Clear the slide"), ("Double-click a song", "Add it to the playlist"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

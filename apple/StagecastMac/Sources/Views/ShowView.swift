@@ -8,8 +8,9 @@ struct ShowView: View {
     private var cardsItem: Int { app.show.selected >= 0 ? app.show.selected : app.show.item }
 
     var body: some View {
-        let song = app.selectedSong ?? (app.show.selected < 0 ? liveSong : nil)
-        let cards = ShowCards.cards(for: song, item: cardsItem, show: app.show)
+        let fromLive = app.show.selected < 0          // nothing highlighted: the cards are the live song's own
+        let song = app.selectedSong ?? (fromLive ? liveSong : nil)
+        let cards = ShowCards.cards(for: song, item: cardsItem, show: app.show, liveHere: fromLive || app.ctx.liveOnShown(app.show))
         VStack(spacing: 8) {
             header
             if let offer = app.pendingResume { resumeBanner(offer) }
@@ -18,7 +19,7 @@ struct ShowView: View {
             Divider()
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 8)], spacing: 8) {
-                    ForEach(cards) { card in cardView(card) }
+                    ForEach(cards) { card in cardView(card, fromLive: fromLive) }
                 }
                 .padding(.bottom, 8)
             }
@@ -82,7 +83,7 @@ struct ShowView: View {
         }
     }
 
-    private func cardView(_ card: ShowCard) -> some View {
+    private func cardView(_ card: ShowCard, fromLive: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("\(card.number) · \(card.label)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
             Text(card.text).font(.callout).lineLimit(4).frame(maxWidth: .infinity, alignment: .topLeading)
@@ -92,6 +93,6 @@ struct ShowView: View {
         .background(RoundedRectangle(cornerRadius: 5).fill(card.isLive ? Color.red.opacity(0.14) : Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 5).stroke(card.isLive ? Color.red : Color(nsColor: .separatorColor), lineWidth: card.isLive ? 1.5 : 1))
         .contentShape(Rectangle())
-        .onTapGesture { app.goLive(item: cardsItem, slide: card.id) }
+        .onTapGesture { app.openSlide(card.id, item: cardsItem, fromLive: fromLive) }
     }
 }

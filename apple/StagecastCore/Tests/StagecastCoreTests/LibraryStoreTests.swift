@@ -164,3 +164,101 @@ import Testing
         #expect(message.contains("newer Stagecast") && a.songs.isEmpty)
     }
 }
+
+@MainActor @Suite struct LibraryStoreReviewTests {
+    func song(_ id: String, _ title: String) -> String { #"{"id":"\#(id)","title":"\#(title)","author":"","slides":[{"id":"s","label":"","text":"x"}]}"# }
+    func waitUntil(_ timeout: Double = 8, _ condition: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if condition() { return true }; try? await Task.sleep(for: .milliseconds(40)) }
+        return condition()
+    }
+
+    // Critical C1: two quick saves after another computer's edit must not overwrite it.
+    @Test func twoQuickSavesAfterAnotherComputersEditNeverOverwriteIt() async throws {
+        let root = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: root, watch: false)
+        let other = LibraryFolder(root: root)
+        let hash = try other.open().items.first { $0.id == "song-plain" }!.hash
+        _ = try other.write(kind: .song, id: "song-plain", json: song("song-plain", "Theirs"), base: hash, machine: "pc")
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Mine1"; a.save(song: mine)
+        mine.title = "Mine2"; a.save(song: mine)                     // queued behind the first, before it has been answered
+        await a.flush()
+        #expect(await waitUntil { a.conflicts.count == 2 })
+        let onDisk = try String(contentsOf: root.appendingPathComponent("songs/song-plain.json"), encoding: .utf8)
+        #expect(onDisk.contains("Theirs") && !onDisk.contains("Mine"))
+        #expect(a.songs.first { $0.id == "song-plain" }?.title == "Theirs")
+        #expect(Set(a.conflicts.map { $0.json.contains("Mine1") ? "1" : "2" }) == ["1", "2"])    // both of our edits survive as copies
+    }
+
+    @Test func aQueuedDeleteAfterAConflictIsDropped() async throws {
+        let root = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: root, watch: false)
+        let other = LibraryFolder(root: root)
+        let hash = try other.open().items.first { $0.id == "song-plain" }!.hash
+        _ = try other.write(kind: .song, id: "song-plain", json: song("song-plain", "Theirs"), base: hash, machine: "pc")
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Mine"; a.save(song: mine)
+        a.delete(songID: "song-plain")
+        await a.flush()
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("songs/song-plain.json").path))
+    }
+
+    @Test func anIncomingChangeForAFileWithAWriteInFlightIsIgnored() async throws {
+        let root = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: root, watch: false)
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Mine"
+        a.save(song: mine)                                            // now queued / in flight
+        a.handle(.item(kind: .song, id: "song-plain", json: song("song-plain", "Theirs"), hash: "h"))
+        #expect(a.songs.first { $0.id == "song-plain" }?.title == "Mine")
+        await a.flush()
+        a.handle(.item(kind: .song, id: "song-plain", json: song("song-plain", "Theirs"), hash: "h"))
+        #expect(a.songs.first { $0.id == "song-plain" }?.title == "Theirs")           // nothing pending any more: it is applied
+    }
+
+    // Important I4: a failing write backs off instead of spinning.
+    @Test func aFailingWriteIsNotRetriedInATightLoop() async throws {
+        let root = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: root, watch: false)
+        let songs = root.appendingPathComponent("songs").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: songs)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: songs) }
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Mine"; a.save(song: mine)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(a.writeAttempts <= 2)
+        if case .error = a.status {} else { Issue.record("status \(a.status)") }
+        a.close()
+    }
+
+    // Important (re-graded M6): a failed change of folder keeps the old one open and saving.
+    @Test func aFailedChangeOfFolderKeepsSavingToTheOldOne() async throws {
+        let root = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: root, watch: false)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("nope-\(UUID().uuidString)")
+        await #expect(throws: LibraryError.self) { try await a.open(folder: missing, watch: false) }
+        #expect(a.folderURL == root && a.status == .ok(lastIncoming: nil) && a.songs.count == 2)
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Still saved"; a.save(song: mine)
+        await a.flush()
+        #expect(try String(contentsOf: root.appendingPathComponent("songs/song-plain.json"), encoding: .utf8).contains("Still saved"))
+    }
+
+    @Test func changingFolderFlushesQueuedWritesToTheOldFolderFirst() async throws {
+        let first = try Fixtures.windowsFolderCopy()
+        let second = try Fixtures.windowsFolderCopy()
+        let a = LibraryStore(machine: "test")
+        try await a.open(folder: first, watch: false)
+        var mine = a.songs.first { $0.id == "song-plain" }!
+        mine.title = "Before switching"; a.save(song: mine)
+        try await a.open(folder: second, watch: false)
+        #expect(try String(contentsOf: first.appendingPathComponent("songs/song-plain.json"), encoding: .utf8).contains("Before switching"))
+        #expect(a.folderURL == second && a.songs.first { $0.id == "song-plain" }?.title == "Plain")
+    }
+}

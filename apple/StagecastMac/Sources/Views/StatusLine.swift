@@ -10,6 +10,7 @@ struct StatusLine: View {
         HStack(spacing: 10) {
             Text(StatusText.text(status)).foregroundStyle(StatusText.isWarning(status) ? Color.orange : .secondary)
                 .help(app.library.folderURL?.path ?? "")
+            if let error = app.lastError { Text(error).foregroundStyle(Color.orange).lineLimit(1).help(error) }
             if !app.library.conflicts.isEmpty {
                 Button("\(app.library.conflicts.count) conflict\(app.library.conflicts.count == 1 ? "" : "s") ›") { showConflicts = true }
                     .buttonStyle(.link).foregroundStyle(.orange)

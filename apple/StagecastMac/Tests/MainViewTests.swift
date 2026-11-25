@@ -31,11 +31,11 @@ import Testing
         let m = model()
         await m.openLibrary(try TestLibrary.make())
         m.goLive(item: 0, slide: 1)
-        let cards = ShowCards.cards(for: m.library.songs.first { $0.id == "a" }, item: 0, show: m.show)
+        let cards = ShowCards.cards(for: m.library.songs.first { $0.id == "a" }, item: 0, show: m.show, liveHere: true)
         #expect(cards.map(\.isLive) == [false, true] && cards.map(\.text) == ["a text 0", "a text 1"] && cards.map(\.number) == [1, 2])
-        let other = ShowCards.cards(for: m.library.songs.first { $0.id == "b" }, item: 1, show: m.show)
+        let other = ShowCards.cards(for: m.library.songs.first { $0.id == "b" }, item: 1, show: m.show, liveHere: true)
         #expect(other.allSatisfy { !$0.isLive })
-        #expect(ShowCards.cards(for: nil, item: 0, show: m.show).isEmpty)
+        #expect(ShowCards.cards(for: nil, item: 0, show: m.show, liveHere: true).isEmpty)
     }
 
     @Test func selectingAnItemShowsItsSlidesWithoutGoingLive() async throws {

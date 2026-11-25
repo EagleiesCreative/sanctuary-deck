@@ -38,7 +38,13 @@ extension LibraryFolder {
     /// Saves our version beside the real file instead of overwriting someone else's change.
     private func saveCopy(_ kind: ItemKind, _ id: String, _ json: String, machine: String) throws -> String {
         let stem = kind == .look ? "look" : id
-        let name = "\(stem).conflict-\(machine)-\(nowSecs()).json"
+        // Two copies made in the same second must both survive, so a taken name moves on a second.
+        var secs = nowSecs()
+        var name = "\(stem).conflict-\(machine)-\(secs).json"
+        while FileManager.default.fileExists(atPath: kindDirectory(kind).appendingPathComponent(name).path) {
+            secs += 1
+            name = "\(stem).conflict-\(machine)-\(secs).json"
+        }
         try writeAtomic(json, to: kindDirectory(kind).appendingPathComponent(name))
         return name
     }

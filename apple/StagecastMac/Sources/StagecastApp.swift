@@ -24,7 +24,11 @@ struct StagecastApp: App {
                     if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { outputs.apply() }
                 }
         }
-        .commands { ShowCommands(model: model, outputs: outputs) }
+        .commands {
+            ShowCommands(model: model, outputs: outputs)
+            // One operator window: a second one would start a second show on the same outputs.
+            CommandGroup(replacing: .newItem) {}
+        }
 
         Window("Keyboard Shortcuts", id: "keys") { KeysHelpView() }
             .windowResizability(.contentSize)

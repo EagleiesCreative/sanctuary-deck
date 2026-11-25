@@ -27,11 +27,12 @@ struct ShowCard: Identifiable, Equatable {
 }
 
 enum ShowCards {
-    /// The slides of the highlighted entry (`item` is its playlist index); the live one is marked.
-    static func cards(for song: Song?, item: Int, show: ShowState) -> [ShowCard] {
+    /// The slides of an entry (`item` is its playlist index); the live one is marked, but only when the
+    /// live item really is in the playlist these cards belong to (`liveHere`).
+    static func cards(for song: Song?, item: Int, show: ShowState, liveHere: Bool) -> [ShowCard] {
         guard let song else { return [] }
         return song.slides.enumerated().map { i, slide in
-            ShowCard(number: i + 1, label: slide.label, text: slide.text, isLive: show.item == item && show.slide == i)
+            ShowCard(number: i + 1, label: slide.label, text: slide.text, isLive: liveHere && show.item == item && show.slide == i)
         }
     }
 }

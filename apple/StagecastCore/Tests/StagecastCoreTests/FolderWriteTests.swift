@@ -112,3 +112,21 @@ import Testing
         #expect(try f.open().items.map(\.id) == ["a1"])
     }
 }
+
+@Suite struct ConflictCopyNameTests {
+    @Test func twoConflictCopiesMadeInTheSameSecondAreBothKept() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("stagecast-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let f = LibraryFolder(root: root)
+        _ = try f.open()
+        func song(_ t: String) -> String { #"{"id":"a1","title":"\#(t)","author":"","slides":[]}"# }
+        _ = try f.write(kind: .song, id: "a1", json: song("Theirs"), base: nil, machine: "m")
+        for mine in ["Mine1", "Mine2", "Mine3"] {
+            guard case .conflict = try f.write(kind: .song, id: "a1", json: song(mine), base: "stale", machine: "m") else { Issue.record("expected conflict"); return }
+        }
+        let copies = f.conflicts()
+        #expect(copies.count == 3 && Set(copies.map(\.file)).count == 3)
+        #expect(Set(copies.map { $0.json.contains("Mine1") ? "1" : $0.json.contains("Mine2") ? "2" : "3" }) == ["1", "2", "3"])
+        #expect(copies.allSatisfy { describeCopy(file: $0.file, modifiedSecs: 0).machine == "m" })
+    }
+}

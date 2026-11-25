@@ -26,13 +26,17 @@ public struct ShowContext: Sendable {
     public func stepItem(from: Int, dir: Int) -> Int {
         var i = from + dir
         while i >= 0 && i < playlist.count {
-            if itemSong(i) != nil { return i }
+            if isShowable(i) { return i }
             i += dir
         }
         return -1
     }
 
-    public var firstSong: Int { itemSong(0) != nil ? 0 : stepItem(from: 0, dir: 1) }
+    /// A presentation with at least one slide. One without slides can't go live, so Next and Previous
+    /// step over it instead of getting stuck there.
+    private func isShowable(_ index: Int) -> Bool { itemSong(index).map { !$0.slides.isEmpty } ?? false }
+
+    public var firstSong: Int { isShowable(0) ? 0 : stepItem(from: 0, dir: 1) }
 
     /// The running order the live item indexes into (the shown one, unless the operator switched
     /// services while live; a service that has since gone falls back to the shown one).
@@ -86,7 +90,7 @@ public struct ShowState: Sendable, Equatable {
 
     public mutating func next(in ctx: ShowContext) {
         if item < 0 {
-            let start = ctx.itemSong(selected) != nil ? selected : ctx.firstSong
+            let start = ctx.itemSong(selected).map { !$0.slides.isEmpty } == true ? selected : ctx.firstSong
             if start >= 0 { goLive(item: start, slide: 0, in: ctx) }
             return
         }
@@ -138,6 +142,14 @@ public struct ShowState: Sendable, Equatable {
     public mutating func clearAll() {
         blackout = false
         clearSlide()
+    }
+
+    /// Jumps to a slide of the live presentation (a slide card of the live song). While another service is
+    /// shown this stays inside the live item, as Next and Previous do.
+    public mutating func jumpToSlide(_ target: Int, in ctx: ShowContext) {
+        guard item >= 0, let song = ctx.liveSong(self), song.slides.indices.contains(target) else { return }
+        if ctx.liveOnShown(self) { goLive(item: item, slide: target, in: ctx); return }
+        stepLiveSlide(target - slide)
     }
 
     public mutating func toggleBlackout() { blackout.toggle() }

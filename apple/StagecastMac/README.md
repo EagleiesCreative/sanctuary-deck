@@ -22,7 +22,7 @@ Command line: `xcodebuild -scheme StagecastMac -destination 'platform=macOS' tes
 
 - Choose or create a library folder (the same folder format the Windows app shares).
 - Search songs, double-click to add them to the playlist, add coloured sections, drag to reorder, switch or create services.
-- Run the show: click a slide card, or use the keys: → Space Page Down (next), ← Page Up (previous), B (blackout), C (hide text), Esc (clear).
+- Run the show: click a slide card, or use the keys: → Space Page Down (next), ← Page Up (previous), B (blackout), C (hide text), Shift+Esc (clear the slide; a plain Esc does nothing).
 - Outputs: an Audience window opens on the main display (a normal window). In Settings ▸ Displays pick a display for Audience and Stage; an output on another display fills it. Esc in an output window closes it (Show ▸ Show Outputs brings it back).
 - Edits from another computer arrive live; a song that is on air does not change until you move on. Conflicts are listed at the bottom.
 - Announcement loops step on their own; after a restart you are offered to resume where the show was.

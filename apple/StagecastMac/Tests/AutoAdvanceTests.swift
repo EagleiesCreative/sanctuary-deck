@@ -165,4 +165,42 @@ actor Ticker {
         try await Task.sleep(for: .milliseconds(120))
         #expect(await !ticker.isWaiting && second.show.slide == 1)
     }
+
+    // Important I1: the loop follows its own entry.
+    @Test func theLoopFollowsItsEntryWhenItIsDragged() async throws {
+        let ticker = Ticker()
+        let m = try await loopModel(loop: true, ticker: ticker)
+        m.goLive(item: 0, slide: 0)
+        #expect(await waitUntilAsync { await ticker.isWaiting })
+        m.moveItem(from: 0, insertingAt: 2)                       // Alpha (the loop) now sits below Beta
+        #expect(m.show.item == 1)
+        await ticker.fire()
+        #expect(await waitUntil { m.show.slide == 1 })
+        #expect(m.show.item == 1 && m.frame.songTitle == "Alpha")
+        m.clearSlide()
+    }
+
+    @Test func theLoopStopsWhenAnotherServiceIsShown() async throws {
+        let ticker = Ticker()
+        let m = try await loopModel(loop: true, ticker: ticker)
+        m.goLive(item: 0, slide: 0)
+        #expect(await waitUntilAsync { await ticker.isWaiting })
+        m.newService(name: "Evening", date: "2099-02-02")
+        await ticker.fire()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(m.show.item == 0 && m.show.slide == 0 && m.show.serviceID == "sun" && m.frame.songTitle == "Alpha")
+        #expect(await !ticker.isWaiting)
+    }
+
+    @Test func theLoopStopsWhenItsEntryIsRemoved() async throws {
+        let ticker = Ticker()
+        let m = try await loopModel(loop: true, ticker: ticker)
+        m.goLive(item: 0, slide: 0)
+        #expect(await waitUntilAsync { await ticker.isWaiting })
+        m.removeItem(0)
+        await ticker.fire()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(m.show.item == -1 && m.frame.text == "")
+        #expect(await !ticker.isWaiting)
+    }
 }
