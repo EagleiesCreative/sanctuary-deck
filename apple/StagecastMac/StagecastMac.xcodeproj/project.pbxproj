@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		224C56F2D27931E6B20C8B1A /* FolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8964B3396E7819AAFC2541CC /* FolderAccess.swift */; };
+		5CE58A2DE50E479A9488BE1B /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F2B94B65FC0BB53DD190EB4 /* AppModel.swift */; };
+		6672FDAC76C9AF0041CDF308 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5486CE95CD208C9081011E1A /* Preferences.swift */; };
+		A0E42DADC1BE2D6645B1913B /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01BD93228B671FD76919059F /* AppModelTests.swift */; };
 		AD6229FBFF4DA1591B200A29 /* StagecastApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */; };
 		B8F367349D69E03E84E32D0B /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976C5CD970598BAA7289E44A /* SmokeTests.swift */; };
 		E91227DBC0EE58A03CA51345 /* StagecastCore in Frameworks */ = {isa = PBXBuildFile; productRef = A65507B6B55B50BAB7D6CA71 /* StagecastCore */; };
@@ -23,9 +27,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		01BD93228B671FD76919059F /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
+		2F2B94B65FC0BB53DD190EB4 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagecastApp.swift; sourceTree = "<group>"; };
+		5486CE95CD208C9081011E1A /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		60F125A9581972F07BE62933 /* StagecastCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = StagecastCore; path = ../StagecastCore; sourceTree = SOURCE_ROOT; };
 		6DABE94B69E1F803133EB7C8 /* StagecastMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StagecastMac.entitlements; sourceTree = "<group>"; };
+		8964B3396E7819AAFC2541CC /* FolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderAccess.swift; sourceTree = "<group>"; };
 		96F198C31CE4A2288427E10D /* StagecastMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StagecastMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		976C5CD970598BAA7289E44A /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
 		E4AC9905511D64A6DAC1974C /* StagecastMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StagecastMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -56,6 +64,9 @@
 		34FAA18454F6F734A7756CBA /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				2F2B94B65FC0BB53DD190EB4 /* AppModel.swift */,
+				8964B3396E7819AAFC2541CC /* FolderAccess.swift */,
+				5486CE95CD208C9081011E1A /* Preferences.swift */,
 				39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */,
 				6DABE94B69E1F803133EB7C8 /* StagecastMac.entitlements */,
 			);
@@ -82,6 +93,7 @@
 		E8EC92185D5C5C6156F0C18A /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				01BD93228B671FD76919059F /* AppModelTests.swift */,
 				976C5CD970598BAA7289E44A /* SmokeTests.swift */,
 			);
 			path = Tests;
@@ -172,6 +184,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A0E42DADC1BE2D6645B1913B /* AppModelTests.swift in Sources */,
 				B8F367349D69E03E84E32D0B /* SmokeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -180,6 +193,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5CE58A2DE50E479A9488BE1B /* AppModel.swift in Sources */,
+				224C56F2D27931E6B20C8B1A /* FolderAccess.swift in Sources */,
+				6672FDAC76C9AF0041CDF308 /* Preferences.swift in Sources */,
 				AD6229FBFF4DA1591B200A29 /* StagecastApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
