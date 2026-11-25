@@ -39,7 +39,10 @@ public final class FolderWatcher: @unchecked Sendable {
                 timer.resume()
                 self.poll = timer
             }
-            continuation.onTermination = { [weak self] _ in self?.queue.async { self?.teardown() } }
+            continuation.onTermination = { [weak self] _ in
+                guard let watcher = self else { return }
+                watcher.queue.async { watcher.teardown() }
+            }
         }
     }
 
