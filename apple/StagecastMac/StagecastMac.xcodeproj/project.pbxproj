@@ -1,0 +1,444 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AD6229FBFF4DA1591B200A29 /* StagecastApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */; };
+		B8F367349D69E03E84E32D0B /* SmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976C5CD970598BAA7289E44A /* SmokeTests.swift */; };
+		E91227DBC0EE58A03CA51345 /* StagecastCore in Frameworks */ = {isa = PBXBuildFile; productRef = A65507B6B55B50BAB7D6CA71 /* StagecastCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		DDAE54FFD346EA1FF9AD17E8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F9BF067795AD86C74AC68F79 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 88955E8F60FE5508147CA249;
+			remoteInfo = StagecastMac;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagecastApp.swift; sourceTree = "<group>"; };
+		60F125A9581972F07BE62933 /* StagecastCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = StagecastCore; path = ../StagecastCore; sourceTree = SOURCE_ROOT; };
+		6DABE94B69E1F803133EB7C8 /* StagecastMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = StagecastMac.entitlements; sourceTree = "<group>"; };
+		96F198C31CE4A2288427E10D /* StagecastMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StagecastMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		976C5CD970598BAA7289E44A /* SmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeTests.swift; sourceTree = "<group>"; };
+		E4AC9905511D64A6DAC1974C /* StagecastMacTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StagecastMacTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6F89771039A4DD3836AA290E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E91227DBC0EE58A03CA51345 /* StagecastCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		290DE990F207417C7E57B0B9 = {
+			isa = PBXGroup;
+			children = (
+				A9FE8B3CC03940D42D4921DA /* Packages */,
+				34FAA18454F6F734A7756CBA /* Sources */,
+				E8EC92185D5C5C6156F0C18A /* Tests */,
+				BFCB0A5A92A2C5890928B0F5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		34FAA18454F6F734A7756CBA /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				39DFE8F0A13032CC35C23F44 /* StagecastApp.swift */,
+				6DABE94B69E1F803133EB7C8 /* StagecastMac.entitlements */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		A9FE8B3CC03940D42D4921DA /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				60F125A9581972F07BE62933 /* StagecastCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		BFCB0A5A92A2C5890928B0F5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				96F198C31CE4A2288427E10D /* StagecastMac.app */,
+				E4AC9905511D64A6DAC1974C /* StagecastMacTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E8EC92185D5C5C6156F0C18A /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				976C5CD970598BAA7289E44A /* SmokeTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		88955E8F60FE5508147CA249 /* StagecastMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DCDE770434E4CDE8BEF6D7D3 /* Build configuration list for PBXNativeTarget "StagecastMac" */;
+			buildPhases = (
+				9BBB7ADFD3B30745746E08D9 /* Sources */,
+				6F89771039A4DD3836AA290E /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = StagecastMac;
+			packageProductDependencies = (
+				A65507B6B55B50BAB7D6CA71 /* StagecastCore */,
+			);
+			productName = StagecastMac;
+			productReference = 96F198C31CE4A2288427E10D /* StagecastMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9F25A5830A4F55AA15A92571 /* StagecastMacTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C38FBD44D8F987B46A7CF2E /* Build configuration list for PBXNativeTarget "StagecastMacTests" */;
+			buildPhases = (
+				98D8F6A1B0C181C3B2DE704F /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				8D55AC83B681160A10F978AD /* PBXTargetDependency */,
+			);
+			name = StagecastMacTests;
+			packageProductDependencies = (
+			);
+			productName = StagecastMacTests;
+			productReference = E4AC9905511D64A6DAC1974C /* StagecastMacTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		F9BF067795AD86C74AC68F79 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					88955E8F60FE5508147CA249 = {
+						ProvisioningStyle = Automatic;
+					};
+					9F25A5830A4F55AA15A92571 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = F96E623826B4CA8ECB84DD8F /* Build configuration list for PBXProject "StagecastMac" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 290DE990F207417C7E57B0B9;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				8269DAA8D1D8FA8591CF8C45 /* XCLocalSwiftPackageReference "../StagecastCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = BFCB0A5A92A2C5890928B0F5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				88955E8F60FE5508147CA249 /* StagecastMac */,
+				9F25A5830A4F55AA15A92571 /* StagecastMacTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		98D8F6A1B0C181C3B2DE704F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B8F367349D69E03E84E32D0B /* SmokeTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9BBB7ADFD3B30745746E08D9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AD6229FBFF4DA1591B200A29 /* StagecastApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		8D55AC83B681160A10F978AD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 88955E8F60FE5508147CA249 /* StagecastMac */;
+			targetProxy = DDAE54FFD346EA1FF9AD17E8 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		04D105813F45C86D17314C69 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		26B3C87335462DCCEC866BA1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		28B23A0322AF7D101BFF8CEA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/StagecastMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Stagecast;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.stagecast.mac;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		3312878260B515452B901507 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.stagecast.mac.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StagecastMac.app/Contents/MacOS/StagecastMac";
+			};
+			name = Debug;
+		};
+		82205661B33A5610C1405B8F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Sources/StagecastMac.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Stagecast;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.stagecast.mac;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		CB10296A466CBDFDF3654959 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.stagecast.mac.tests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/StagecastMac.app/Contents/MacOS/StagecastMac";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0C38FBD44D8F987B46A7CF2E /* Build configuration list for PBXNativeTarget "StagecastMacTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3312878260B515452B901507 /* Debug */,
+				CB10296A466CBDFDF3654959 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DCDE770434E4CDE8BEF6D7D3 /* Build configuration list for PBXNativeTarget "StagecastMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				82205661B33A5610C1405B8F /* Debug */,
+				28B23A0322AF7D101BFF8CEA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F96E623826B4CA8ECB84DD8F /* Build configuration list for PBXProject "StagecastMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				26B3C87335462DCCEC866BA1 /* Debug */,
+				04D105813F45C86D17314C69 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		8269DAA8D1D8FA8591CF8C45 /* XCLocalSwiftPackageReference "../StagecastCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../StagecastCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A65507B6B55B50BAB7D6CA71 /* StagecastCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = StagecastCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = F9BF067795AD86C74AC68F79 /* Project object */;
+}
