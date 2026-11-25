@@ -1,9 +1,11 @@
 import { icon } from "../shared/icons";
 import { firstLine } from "../shared/remote";
+import { mediaCueAt } from "../shared/store";
 import { VALIGN } from "../shared/render";
 import { type Song, type Background, type Theme, DEFAULT_THEME, type BoxFrame, type OutputInfo } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { buildFrame } from "./frame";
+import { mediaFrame } from "./media-layer";
 import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths } from "./state";
 import { $, plural, SVG, esc, tagColor } from "./dom";
 
@@ -29,9 +31,28 @@ export function renderNow(nextText = buildFrame().nextText): void {
   $("pl-sub").textContent = `${plural(items, "item")}${song ? ` · ${song.title} is live` : ""}`;
 }
 
+/** Lights each Clear button in its own colour while that layer is on air. */
 export function renderToggles(): void {
+  const slide = liveSong()?.slides[live.slide];
+  const props = ui.lowerThird.visible || ui.overlaysOn.length > 0 || !!ui.message;
+  const media = !!mediaFrame();
+  // The lit colour says what's on air; screen readers hear it as part of the button's name.
+  const on = (id: string, v: boolean, said = "on screen"): void => {
+    const b = $(id);
+    b.classList.toggle("on", v);
+    const name = (b.dataset.label ??= b.getAttribute("aria-label") ?? "");
+    b.setAttribute("aria-label", v ? `${name} (${said})` : name);
+  };
+  on("clr-slide", !!slide);
+  on("btn-clear", !!slide?.text.trim() && !live.clearText, "text on screen");
+  on("clr-media", media);
+  on("clr-props", props);
+  on("clr-all", !!slide || media || props, "something on screen");
+  $("btn-blackout").classList.toggle("on", live.blackout);
   $("btn-blackout").setAttribute("aria-pressed", String(live.blackout));
-  $("btn-clear").setAttribute("aria-selected", String(live.clearText));
+  // Text hidden: the button shows that the slide's words are being held back.
+  $("btn-clear").setAttribute("aria-pressed", String(live.clearText));
+  $("btn-clear").classList.toggle("held", live.clearText && !!slide);
   $("lt-toggle").setAttribute("aria-pressed", String(ui.lowerThird.visible));
   $("lt-toggle").textContent = ui.lowerThird.visible ? "Hide" : "Show";
 }
@@ -151,6 +172,18 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
   const missing = shownBg && "path" in shownBg && mediaPaths.missing.has(shownBg.path) ? `<span class="missing-tag" title="${esc(shownBg.path)} isn't on this computer">missing</span>` : "";
   const mediaMark = (song.kind === "media" && song.bg?.kind === "video" ? `<span class="media-tag">${icon("film", 16)}</span>` : "") + audioName + missing;
   const attrs = opts.item === undefined ? 'class="slide static"' : `class="slide${isLive ? " live" : ""}" data-act="go" data-item="${opts.item}" data-i="${i}" tabindex="0" role="button"`;
+  // Media dropped on this slide or an earlier one: shown behind a see-through slide, faded where it's carried over.
+  const cue = mediaCueAt(song, i);
+  const cueBg =
+    cue && (!shownBg || shownBg.kind === "transparent")
+      ? `<div class="cue-bg${cue.from === i ? "" : " carried"}" style="${thumbStyle({ kind: cue.cue.kind, path: cue.cue.path } as Background)}">${thumbVideo({ kind: cue.cue.kind, path: cue.cue.path } as Background)}</div>`
+      : "";
+  const cueTag =
+    cue?.from === i
+      ? `<span class="cue-tag" title="${esc(cue.cue.name)}: goes behind this slide and stays until a slide has its own">${icon(cue.cue.kind === "video" ? "film" : "image", 11)}${
+          opts.item !== undefined ? `<button data-act="cue-off" data-item="${opts.item}" data-i="${i}" title="Remove from this slide" aria-label="Remove ${esc(cue.cue.name)} from this slide">${icon("x", 10)}</button>` : ""
+        }</span>`
+      : "";
   const theme = themeFor(song, sl);
   const pos = (fr: BoxFrame | undefined, fallback = ""): string =>
     fr ? `inset:auto;left:${fr.x}%;top:${fr.y}%;width:${fr.w}%;height:${fr.h}%` : fallback;
@@ -162,8 +195,9 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
     .join("");
   return `<div ${attrs} aria-label="Slide ${i + 1}: ${esc(sl.label)}" style="--tag:${tagColor(sl.label, song.kind)}">
     <div class="thumb" style="${thumbStyle(sl.bg ?? song.bg)}">
+      ${cueBg}
       ${thumbVideo(sl.bg ?? song.bg)}
-      ${mediaMark}
+      ${mediaMark}${cueTag}
       <div class="tb" style="${pos(sl.frame, sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
       ${extras}
       ${sl.footer ? `<div class="ref">${esc(sl.footer)}</div>` : ""}
@@ -190,14 +224,46 @@ export function renderStack(): void {
       <div class="pres-slides">${song.slides.map((sl, j) => slideCard(song, sl, j, { item: i, isLive: i === live.item && liveOnShown() && j === live.slide })).join("")}</div>
     </section>`);
   });
-  host.innerHTML = parts.length
-    ? parts.join("")
-    : `<div class="empty" style="padding-top:80px">Nothing in the playlist yet.<br>Double-click a song in the library below, or press Cmd/Ctrl+N to write one.</div>`;
+  keepVideos(host, () => {
+    host.innerHTML = parts.length
+      ? parts.join("")
+      : `<div class="empty" style="padding-top:80px">Nothing in the playlist yet.<br>Double-click a song in the library below, or press Cmd/Ctrl+N to write one.</div>`;
+  });
+}
+
+/** Which tile a video belongs to, and what it shows. */
+function videoKey(v: HTMLVideoElement): string {
+  const card = v.closest<HTMLElement>(".slide");
+  return [card?.dataset.item, card?.dataset.i, v.parentElement?.className, v.getAttribute("src")].join("|");
+}
+
+/**
+ * Re-renders `host` but keeps its video tiles' existing <video> elements, so moving to the next
+ * slide (which redraws every tile) doesn't flash each video tile black while it loads again.
+ */
+function keepVideos(host: HTMLElement, render: () => void): void {
+  const old = new Map<string, HTMLVideoElement>();
+  host.querySelectorAll("video").forEach((v) => old.set(videoKey(v), v));
+  render();
+  if (!old.size) return;
+  host.querySelectorAll("video").forEach((v) => {
+    const key = videoKey(v);
+    const keep = old.get(key);
+    if (!keep) return;
+    old.delete(key);
+    v.replaceWith(keep);
+  });
 }
 
 function renderOutputDots(): void {
   for (const role of ["audience", "stage", "stream", "key", "chroma"] as const) {
     $(`st-${role}`).classList.toggle("on", ui.outputs.some((o) => o.role === role));
+  }
+  // The toolbar's Audience and Stage buttons are on/off toggles (src/operator/output-toggle.ts).
+  for (const role of ["audience", "stage"] as const) {
+    const on = ui.outputs.some((o) => o.role === role);
+    $(`out-${role}`).classList.toggle("on", on);
+    $(`out-${role}`).setAttribute("aria-pressed", String(on));
   }
 }
 

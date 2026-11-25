@@ -36,8 +36,8 @@
         </div>
         <div class="tb-sep"></div>
         <div class="tb-group">
-          <button id="out-audience" class="out-btn" title="Displays (Cmd/Ctrl+Shift+D)"><span class="dot" id="st-audience"></span>Audience</button>
-          <button id="out-stage" class="out-btn" title="Displays (Cmd/Ctrl+Shift+D)"><span class="dot" id="st-stage"></span>Stage</button>
+          <button id="out-audience" class="out-btn" aria-pressed="false" title="Turn the audience screen on or off. Right-click (or Cmd/Ctrl+Shift+D) to choose displays."><span class="dot" id="st-audience"></span>Audience</button>
+          <button id="out-stage" class="out-btn" aria-pressed="false" title="Turn the stage screen on or off. Right-click (or Cmd/Ctrl+Shift+D) to choose displays."><span class="dot" id="st-stage"></span>Stage</button>
           <span class="dot hidden-dot" id="st-stream"></span><span class="dot hidden-dot" id="st-key"></span><span class="dot hidden-dot" id="st-chroma"></span>
         </div>
       </header>
@@ -65,12 +65,14 @@
 
           <div class="side-group grow-col">
             <div class="side-head between">
-              <span>Playlist</span>
-              <button id="btn-add-section" class="mini-icon" title="Add a section" aria-label="Add a section">
+              <span>Playlists</span>
+              <button id="btn-new-playlist" class="mini-icon" title="New playlist" aria-label="New playlist">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
             </div>
-            <ul id="playlist" class="pl-list scroll" aria-label="Playlist"></ul>
+            <!-- Every playlist as a folder; the open one holds its running order (#playlist). See services.ts. -->
+            <div id="pl-tree" class="pl-tree scroll" role="tree" aria-label="Playlists"></div>
+            <ul id="playlist" class="pl-list" role="group" aria-label="Playlist items"></ul>
           </div>
 
           <div class="side-foot">
@@ -374,15 +376,23 @@
           </div>
 
           <div class="insp-section">
-            <div class="insp-label">Clear</div>
-            <div class="seg" role="group" aria-label="Clear">
-              <button id="clr-all" title="Clear everything">All</button>
-              <button id="clr-slide" title="Take the slide off screen">Slide</button>
-              <button id="btn-clear" title="Hide text, keep background (C)" aria-selected="false">Text</button>
-              <button id="clr-media" title="Take the media layer off (pictures and videos behind the slides)">Media</button>
-              <button id="clr-props" title="Hide lower third, overlays and stage message">Props</button>
+            <div class="insp-label clr-head">Clear
+              <span class="clr-trans" title="How slides, backgrounds and media change on screen, and how long it takes">
+                <select id="clr-transition" aria-label="Transition"></select>
+                <input id="clr-trans-secs" aria-label="Transition length in seconds" />
+                <span aria-hidden="true">s</span>
+              </span>
             </div>
-            <button id="btn-blackout" class="btn danger blackout" title="Blackout all outputs (B)" aria-pressed="false">Blackout</button>
+            <div class="clr-row">
+              <div class="seg clr-seg" role="group" aria-label="Clear">
+                <button id="clr-all" data-icon="eraser" class="clr-b" style="--c: #e5e5ea" title="Clear everything" aria-label="Clear everything"></button>
+                <button id="clr-slide" data-icon="monitor" class="clr-b" style="--c: var(--accent)" title="Take the slide off screen" aria-label="Clear slide"></button>
+                <button id="btn-clear" data-icon="type" class="clr-b" style="--c: #ffd60a" title="Hide text, keep background (C)" aria-label="Hide text" aria-pressed="false"></button>
+                <button id="clr-media" data-icon="film" class="clr-b" style="--c: #bf5af2" title="Take the media layer off (pictures and videos behind the slides)" aria-label="Clear media"></button>
+                <button id="clr-props" data-icon="props" class="clr-b" style="--c: #ff9f0a" title="Hide lower third, overlays and stage message" aria-label="Clear props"></button>
+              </div>
+              <button id="btn-blackout" data-icon="power" class="clr-b clr-black" style="--c: var(--live)" title="Blackout all outputs (B)" aria-label="Blackout" aria-pressed="false"></button>
+            </div>
           </div>
 
           <div id="macro-strip" class="insp-section macro-strip" hidden>
@@ -518,13 +528,21 @@
       </form>
     </dialog>
 
-    <!-- Shown after importing lyrics from text files or the clipboard. -->
+    <!-- Shown before importing lyrics from text files or the clipboard, and PowerPoint decks. -->
     <dialog id="import-dlg" class="dlg" aria-labelledby="imp-heading">
       <form method="dialog">
         <h2 id="imp-heading">Import lyrics</h2>
         <p id="imp-sub" class="dlg-sub"></p>
         <label class="dlg-field" id="imp-title-row">Title <input id="imp-title" type="text" autocomplete="off" /></label>
-        <label class="dlg-field"
+        <!-- PowerPoint only: keep the slides exactly as designed, or take their text. -->
+        <div class="dlg-field" id="imp-mode-row" hidden>
+          <span id="imp-mode-label">Import as</span>
+          <div id="imp-mode" class="seg" role="radiogroup" aria-labelledby="imp-mode-label">
+            <button type="button" role="radio" data-mode="pictures" aria-checked="true" title="Each slide exactly as designed, as a picture (needs PowerPoint on Windows, Keynote on Mac)">Slides as pictures</button>
+            <button type="button" role="radio" data-mode="text" aria-checked="false" title="Only the words, restyled with a text preset">Text</button>
+          </div>
+        </div>
+        <label class="dlg-field" id="imp-lines-row"
           >Lines per slide
           <select id="imp-lines">
             <option value="0">As written</option>
@@ -536,7 +554,7 @@
             <option value="6">6</option>
           </select>
         </label>
-        <label class="dlg-field">Text preset <select id="imp-preset"></select></label>
+        <label class="dlg-field" id="imp-preset-row">Text preset <select id="imp-preset"></select></label>
         <label class="dlg-field">Add to <select id="imp-target"></select></label>
         <p id="imp-count" class="dlg-sub"></p>
         <div class="dlg-actions">
@@ -551,7 +569,7 @@
     <div id="svc-menu" class="macro-picker svc-menu" role="menu" hidden></div>
     <dialog id="svc-dlg" class="dlg" aria-labelledby="svc-dlg-title">
       <form method="dialog" onsubmit="return false">
-        <h2 id="svc-dlg-title">New service</h2>
+        <h2 id="svc-dlg-title">New playlist</h2>
         <label class="dlg-field">Name <input id="svc-name" type="text" autocomplete="off" placeholder="e.g. Sunday Morning" /></label>
         <label class="dlg-field">Date <input id="svc-date" type="date" /></label>
         <div class="dlg-actions">

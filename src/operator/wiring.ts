@@ -1,7 +1,8 @@
 import { openItemMacroPicker } from "./macros";
 import { advanceSeconds } from "../shared/advance";
 import { type RemoteCommand } from "../shared/remote";
-import { placeFrame, fit } from "../shared/render";
+import { placeFrame, fit, bindTransitionPicker } from "../shared/render";
+import { icon } from "../shared/icons";
 import { uid, reflowLyrics } from "../shared/store";
 import { SECTION_COLORS, type BoxFrame, type SlideAudio, type Theme } from "../shared/types";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -9,12 +10,13 @@ import { addMediaPaths } from "./media";
 import { listen } from "@tauri-apps/api/event";
 import { $, PPTX_EXT, TEXT_EXT, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, delegate, fileTitle, toast } from "./dom";
 import { type EdMode, ed, addBox, deleteBox, curSlide, selectBox, boxFrame, setBoxFrame, boxRefs, boxTheme, renderStrip, placeCaretAtEnd, fontSearch, fitCanvas, blankSlide, clone, scopeSlides, edLyrics, MAIN } from "./editor/editor";
-import { ui, lib, persist, songOf, openKeys } from "./state";
+import { ui, lib, persist, songOf, openKeys, itemSong } from "./state";
 import { cancelEditor, editSelected, setEdView, openEditor, saveEditor, deleteEditing, refreshEditor, selectSlide, splitSlide, mergeNext, applyStyle, applyBg, pickBackground, lyricsToDraft, renderReflowPreview, insertTag } from "./editor/split";
 import { setModeTabs, setItab } from "./tabs";
 import { pickAndImport, importClipboard, pasteImage } from "./import-dialog";
-import { openPrefs, selectItem, renderPlaylist, refreshOutputs } from "./show-view";
-import { moveItem, removeItem, addSection, addFromLibrary } from "./playlist";
+import { openPrefs, selectItem, renderPlaylist, refreshOutputs, renderStack } from "./show-view";
+import { initOutputToggles } from "./output-toggle";
+import { moveItem, removeItem, addFromLibrary } from "./playlist";
 import { clearMedia } from "./media-layer";
 import { goLive, next, prev, toggleBlackout, toggleClear, clearAll, clearSlide, clearProps } from "./navigation";
 import { renderLibrary } from "./library";
@@ -106,8 +108,7 @@ export function initWiring(): void {
     $("lt-text").focus();
   });
   $("tb-import").addEventListener("click", () => void pickAndImport("PowerPoint, text, images, video and audio", [...PPTX_EXT, ...TEXT_EXT, ...IMAGE_EXT, ...VIDEO_EXT, ...AUDIO_EXT]));
-  $("out-audience").addEventListener("click", () => openPrefs("displays"));
-  $("out-stage").addEventListener("click", () => openPrefs("displays"));
+  initOutputToggles();
   $("btn-prefs").addEventListener("click", () => openPrefs("general"));
   // sidebar playlist
   delegate($("playlist"), "click", (act, el, ev) => {
@@ -143,7 +144,6 @@ export function initWiring(): void {
     const li = (e.target as HTMLElement).closest<HTMLElement>("li[data-i]");
     if (li && e.target === li && e.key === "Enter") goLive(Number(li.dataset.i), 0);
   });
-  $("btn-add-section").addEventListener("click", addSection);
   $<HTMLInputElement>("pl-filter").addEventListener("input", (e) => {
     ui.plFilter = (e.target as HTMLInputElement).value;
     renderPlaylist();
@@ -152,6 +152,14 @@ export function initWiring(): void {
   delegate($("stack"), "click", (act, el) => {
     const i = Number(el.dataset.i);
     if (act === "go") goLive(Number(el.dataset.item), i);
+    else if (act === "cue-off") {
+      const sl = itemSong(Number(el.dataset.item))?.slides[i];
+      if (sl?.media) {
+        delete sl.media;
+        persist();
+        renderStack();
+      }
+    }
     else if (act === "pick") selectItem(i, false);
     else if (act === "edit") {
       ui.selected = i;
@@ -209,6 +217,9 @@ export function initWiring(): void {
   $("clr-slide").addEventListener("click", clearSlide);
   $("clr-props").addEventListener("click", clearProps);
   $("clr-media").addEventListener("click", clearMedia);
+  document.querySelectorAll<HTMLElement>(".clr-b[data-icon]").forEach((b) => (b.innerHTML = icon(b.dataset.icon ?? "", 15)));
+  // Same setting as Preferences ▸ Displays ▸ Transitions; each change sent to the screens reads it.
+  bindTransitionPicker($<HTMLSelectElement>("clr-transition"), $<HTMLInputElement>("clr-trans-secs"));
   try {
     const saved = localStorage.getItem("stagecast.zoom");
     if (saved) zoom.value = saved;

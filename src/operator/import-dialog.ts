@@ -7,7 +7,7 @@ import { ui, lib, persist } from "./state";
 import { addToPlaylist } from "./playlist";
 import { renderLibrary } from "./library";
 import { openEditor } from "./editor/split";
-import { readBytes, reportError, saveMedia, importPptx } from "./import";
+import { readBytes, reportError, saveMedia, readPptx, pptxTextSlides, pptxPictureSlides } from "./import";
 import { addMediaPaths } from "./media";
 import { setBin } from "./tabs";
 import { intoMediaFolder } from "./media-folder";
@@ -26,6 +26,8 @@ interface ImportChoice {
   presetId: string;
   /** "end", "none" (library only) or "sec:<playlist header id>". */
   target: string;
+  /** PowerPoint: each slide as a picture, or only its text. */
+  pptxMode: "pictures" | "text";
 }
 
 const IMPORT_PREFS = "stagecast.import";
@@ -36,7 +38,7 @@ const impPreset = $<HTMLSelectElement>("imp-preset");
 const impTarget = $<HTMLSelectElement>("imp-target");
 
 function loadImportChoice(): ImportChoice {
-  const fallback: ImportChoice = { lines: 2, presetId: "", target: "end" };
+  const fallback: ImportChoice = { lines: 2, presetId: "", target: "end", pptxMode: "pictures" };
   try {
     return { ...fallback, ...(JSON.parse(localStorage.getItem(IMPORT_PREFS) ?? "{}") as Partial<ImportChoice>) };
   } catch {
@@ -49,10 +51,14 @@ function importSlides(text: string, lines: number): Slide[] {
   return parseLyrics(lines > 0 ? reflowLyrics(text, lines) : text);
 }
 
-/** Asks how to turn imported lyrics into presentations. Resolves null when cancelled. */
-function askImport(items: TextImport[], source: string): Promise<(ImportChoice & { title: string; edit: boolean }) | null> {
+/** Asks how to turn imported lyrics (or a PowerPoint deck, when `pptxSlides` is given) into presentations. Resolves null when cancelled. */
+function askImport(items: TextImport[], source: string, pptxSlides?: number): Promise<(ImportChoice & { title: string; edit: boolean }) | null> {
   const last = loadImportChoice();
   const single = items.length === 1;
+  const pptx = pptxSlides !== undefined;
+  let mode: ImportChoice["pptxMode"] = pptx && !items[0]?.text ? "pictures" : last.pptxMode;
+  $("imp-heading").textContent = pptx ? "Import PowerPoint" : "Import lyrics";
+  $("imp-mode-row").hidden = !pptx;
   $("imp-sub").textContent = source;
   $("imp-title-row").hidden = !single;
   // The editor shows one presentation, so "Import & Edit" is offered only for a single item,
@@ -73,10 +79,24 @@ function askImport(items: TextImport[], source: string): Promise<(ImportChoice &
   impTarget.value = [...impTarget.options].some((o) => o.value === last.target) ? last.target : "end";
 
   const showCount = (): void => {
-    const n = items.reduce((sum, it) => sum + importSlides(it.text, Number(impLines.value)).length, 0);
-    $("imp-count").textContent = single ? `${plural(n, "slide")}` : `${plural(items.length, "presentation")} · ${plural(n, "slide")}`;
+    const pictures = pptx && mode === "pictures";
+    // Pictures keep the deck's slides; "As written" keeps one slide per PowerPoint slide.
+    const n = pictures || (pptx && impLines.value === "0") ? pptxSlides! : items.reduce((sum, it) => sum + importSlides(it.text, Number(impLines.value)).length, 0);
+    $("imp-lines-row").hidden = pictures;
+    $("imp-preset-row").hidden = pictures;
+    $("imp-ok-edit").hidden = !single || ui.editMode || pictures;
+    document.querySelectorAll<HTMLButtonElement>("#imp-mode [data-mode]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
+    $("imp-count").textContent =
+      (single ? plural(n, "slide") : `${plural(items.length, "presentation")} · ${plural(n, "slide")}`) +
+      (pictures ? " · exported by PowerPoint (Windows) or Keynote (Mac)" : "");
   };
   impLines.onchange = showCount;
+  $("imp-mode").onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-mode]");
+    if (!b) return;
+    mode = b.dataset.mode === "text" ? "text" : "pictures";
+    showCount();
+  };
   showCount();
 
   importDlg.returnValue = "";
@@ -88,7 +108,7 @@ function askImport(items: TextImport[], source: string): Promise<(ImportChoice &
       () => {
         const rv = importDlg.returnValue;
         if (rv !== "ok" && rv !== "edit") return resolve(null);
-        const choice: ImportChoice = { lines: Number(impLines.value), presetId: impPreset.value, target: impTarget.value };
+        const choice: ImportChoice = { lines: Number(impLines.value), presetId: impPreset.value, target: impTarget.value, pptxMode: pptx ? mode : last.pptxMode };
         try {
           localStorage.setItem(IMPORT_PREFS, JSON.stringify(choice));
         } catch {
@@ -132,6 +152,11 @@ async function importTexts(raw: TextImport[], source: string): Promise<void> {
     bg: { ...LYRICS_BG },
     ...(choice.presetId ? { presetId: choice.presetId } : {}),
   }));
+  addImported(songs, choice);
+}
+
+/** Puts new presentations in the library and, unless "Library only", into the playlist. */
+function addImported(songs: Song[], choice: ImportChoice & { edit: boolean }): void {
   lib.songs.push(...songs);
   if (choice.target !== "none") {
     let at = importIndex(choice.target);
@@ -141,6 +166,47 @@ async function importTexts(raw: TextImport[], source: string): Promise<void> {
   renderLibrary();
   toast(songs.length === 1 ? `Imported “${songs[0].title}” · ${plural(songs[0].slides.length, "slide")}` : `Imported ${plural(songs.length, "presentation")}`);
   if (songs.length === 1 && choice.edit && !ui.editMode) openEditor(songs[0]);
+}
+
+/** A PowerPoint deck: asks pictures or text (and, for text, lines per slide and preset), then adds it. */
+async function importPptxFile(path: string): Promise<void> {
+  let deck;
+  try {
+    deck = await readPptx(path);
+  } catch (err) {
+    reportError(`Could not import ${baseName(path)}.`, err);
+    return;
+  }
+  const text = deck.slides.map((s) => s.text.trim()).filter(Boolean).join("\n\n");
+  const choice = await askImport([{ title: fileTitle(path), text }], baseName(path), deck.slides.length);
+  if (!choice) return;
+  const title = choice.title || fileTitle(path);
+  try {
+    let slides: Song["slides"];
+    if (choice.pptxMode === "pictures") {
+      toast(`Exporting the slides of “${title}”…`);
+      slides = await pptxPictureSlides(path);
+    } else if (choice.lines === 0) slides = await pptxTextSlides(deck);
+    else slides = importSlides(text, choice.lines);
+    if (!slides.length) throw new Error("The deck has no slides with text. Try “Slides as pictures”.");
+    const pictures = choice.pptxMode === "pictures";
+    addImported(
+      [
+        {
+          id: uid(),
+          kind: "song",
+          title,
+          author: "PowerPoint",
+          slides,
+          bg: pictures ? { kind: "color", value: "#000000" } : { kind: "transparent" },
+          ...(!pictures && choice.presetId ? { presetId: choice.presetId } : {}),
+        },
+      ],
+      choice,
+    );
+  } catch (err) {
+    reportError(`Could not import ${baseName(path)}.`, err);
+  }
 }
 
 async function importTextFiles(paths: string[]): Promise<void> {
@@ -198,7 +264,7 @@ export async function importPaths(paths: string[]): Promise<void> {
   const texts: string[] = [];
   for (const path of paths) {
     const ext = extOf(path);
-    if (PPTX_EXT.includes(ext)) await importPptx(path);
+    if (PPTX_EXT.includes(ext)) await importPptxFile(path);
     else if (TEXT_EXT.includes(ext)) texts.push(path);
     else if (IMAGE_EXT.includes(ext) || VIDEO_EXT.includes(ext) || AUDIO_EXT.includes(ext)) media.push(path);
   }

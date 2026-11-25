@@ -25,15 +25,7 @@
 
           <div class="form">
             <label>Font
-              <select id="th-font">
-                <option value="Segoe UI, Arial, sans-serif">Segoe UI</option>
-                <option value="Helvetica Neue, Helvetica, Arial, sans-serif">Helvetica Neue</option>
-                <option value="Avenir Next, Avenir, sans-serif">Avenir Next</option>
-                <option value="Georgia, serif">Georgia</option>
-                <option value="Times New Roman, serif">Times New Roman</option>
-                <option value="Impact, Arial Black, sans-serif">Impact</option>
-                <option value="Menlo, Consolas, monospace">Menlo / Consolas</option>
-              </select>
+              <select id="th-font"></select>
             </label>
             <label>Maximum size
               <input id="th-size" type="range" min="4" max="30" step="0.5" />
@@ -89,6 +81,10 @@
           <div class="key-row">
             <label for="transition">Slides and media</label>
             <select id="transition"></select>
+          </div>
+          <div class="key-row">
+            <label for="transition-secs">Length (seconds)</label>
+            <input id="transition-secs" class="trans-secs" aria-label="Transition length in seconds" />
           </div>
           <p class="hint">How slides, backgrounds, media and Blackout change on the outputs and NDI.</p>
           <p class="hint">Windowed puts the output in a normal window so you can test on one screen. Press Esc in an output window to close it.</p>

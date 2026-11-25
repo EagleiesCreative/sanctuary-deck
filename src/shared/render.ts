@@ -1,4 +1,5 @@
-﻿import { convertFileSrc } from "@tauri-apps/api/core";
+﻿import { EASING_CSS, isTransitionKind, keyframes, TRANSITION_KINDS, type TransitionKind } from "./transitions";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import "./render.css";
 import { DEFAULT_BG, DEFAULT_THEME, type Background, type BoxFrame, type Frame, type MediaClock, type Role, type StageLayout, type Theme, type TimerState, STAGE_LAYOUTS } from "./types";
 
@@ -138,52 +139,69 @@ function layerStyle(el: HTMLElement): void {
   Object.assign(el.style, { position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover" });
 }
 
-/**
- * Puts `el` on top of `host`'s layers and fades it in once `ready` (so a video never flashes black
- * while it loads); the layers under it go once it's fully in. `null` fades the current layers out.
- */
-function swapLayer(host: HTMLElement, el: HTMLElement | null, ready: Promise<void>, fadeMs: number): void {
-  const old = [...host.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
-  if (!el) {
-    for (const o of old) {
-      o.style.transition = `opacity ${fadeMs}ms ease`;
-      o.style.opacity = "0";
+/** Plays one side of a transition on `el`; the animation is made to finish even if the window is hidden. */
+function play(el: HTMLElement, kind: TransitionKind, side: "prev" | "next", solid: boolean, ms: number): void {
+  if (typeof el.animate !== "function") return;
+  const a = el.animate(keyframes(kind, side, solid, el.parentElement?.offsetHeight || 1080), { duration: ms, easing: EASING_CSS, fill: "both" });
+  // A hidden or covered output window may not run animations; a timer still lands it on its end.
+  window.setTimeout(() => {
+    try {
+      a.finish();
+    } catch {
+      /* already cancelled */
     }
-    window.setTimeout(() => old.forEach((o) => o.remove()), fadeMs + 30);
+  }, ms + 30);
+}
+
+/**
+ * Puts `el` on top of `host`'s layers and brings it in with the transition once `ready` (so a video
+ * never flashes black while it loads); the layers under it go once it's fully in. `null` takes the
+ * current layers away.
+ */
+function swapLayer(host: HTMLElement, el: HTMLElement | null, ready: Promise<void>, ms: number, kind: TransitionKind): void {
+  const old = [...host.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
+  const animated = ms > 0 && kind !== "cut";
+  if (!el) {
+    if (animated) old.forEach((o) => play(o, kind, "prev", false, ms));
+    window.setTimeout(() => old.forEach((o) => o.remove()), animated ? ms + 30 : 0);
     return;
   }
   layerStyle(el);
-  el.style.opacity = fadeMs > 0 || old.length ? "0" : "1";
-  el.style.transition = `opacity ${fadeMs}ms ease`;
+  el.style.opacity = "0";
   host.appendChild(el);
   void ready.then(() => {
     if (!el.isConnected) return;
-    // A timer, not requestAnimationFrame: a hidden or covered output window gets no animation frames.
-    void el.offsetWidth;
-    el.style.opacity = "1";
-    window.setTimeout(() => old.forEach((o) => o.remove()), fadeMs + 30);
+    el.style.opacity = "";
+    if (animated) {
+      play(el, kind, "next", true, ms);
+      old.forEach((o) => play(o, kind, "prev", true, ms));
+    }
+    window.setTimeout(() => old.forEach((o) => o.remove()), animated ? ms + 30 : 0);
   });
 }
 
 export interface MountOptions {
   /** Keeps a video on a shared clock; without one it simply loops from the start. */
   clock?: () => MediaClock | undefined;
-  /** Crossfade from what was there; 0 = cut (still waiting for a video's first frame). */
+  /** Transition length from what was there; 0 = cut (still waiting for a video's first frame). */
   fadeMs?: number;
+  /** How the new picture comes in; default fade. */
+  kind?: TransitionKind;
 }
 
 export function mountBackground(host: HTMLElement, bg: Background, opts: MountOptions = {}): void {
   const fadeMs = opts.fadeMs ?? 0;
+  const kind = opts.kind ?? "fade";
   host.style.background = "transparent";
   if (bg.kind === "transparent") {
     // Whatever sits behind shows through: the media layer, black on an output, a checkerboard on a tile.
-    swapLayer(host, null, Promise.resolve(), fadeMs);
+    swapLayer(host, null, Promise.resolve(), fadeMs, kind);
     return;
   }
   if (bg.kind === "color") {
     const el = document.createElement("div");
     el.style.background = bg.value;
-    swapLayer(host, el, Promise.resolve(), fadeMs);
+    swapLayer(host, el, Promise.resolve(), fadeMs, kind);
     return;
   }
   if (bg.kind === "image") {
@@ -192,7 +210,7 @@ export function mountBackground(host: HTMLElement, bg: Background, opts: MountOp
     img.src = convertFileSrc(bg.path);
     // A file that isn't on this computer shows nothing (not a broken-picture icon).
     img.addEventListener("error", () => img.remove(), { once: true });
-    swapLayer(host, img, within(img.decode(), 2000), fadeMs);
+    swapLayer(host, img, within(img.decode(), 2000), fadeMs, kind);
     return;
   }
   const v = document.createElement("video");
@@ -206,7 +224,7 @@ export function mountBackground(host: HTMLElement, bg: Background, opts: MountOp
   const firstFrame = new Promise<void>((r) => v.addEventListener("playing", () => r(), { once: true }));
   v.addEventListener("error", () => v.remove(), { once: true });
   void v.play().catch(() => undefined);
-  swapLayer(host, v, within(firstFrame, 2500), fadeMs);
+  swapLayer(host, v, within(firstFrame, 2500), fadeMs, kind);
 }
 
 /** Solid backgrounds for the key outputs: vMix keys out black (Luma Key) or a colour (Colour Key). */
@@ -225,25 +243,115 @@ export function savedKeyColor(): string {
   return KEY_GREEN;
 }
 
-/** localStorage key for the crossfade length in ms (Preferences ▸ Displays); 0 = cut. */
+/** localStorage key for the transition length in ms (the Clear section, or Preferences ▸ Displays). */
 export const TRANSITION_STORAGE = "stagecast.transition";
 export const TRANSITION_DEFAULT = 500;
-export const TRANSITIONS: { ms: number; name: string }[] = [
-  { ms: 0, name: "Cut" },
-  { ms: 250, name: "Fade 0.25 s" },
-  { ms: 500, name: "Fade 0.5 s" },
-  { ms: 1000, name: "Fade 1 s" },
-];
+/** Longest transition that can be typed in, in ms. */
+export const TRANSITION_MAX = 10000;
+/** localStorage key for the kind of transition (fade, push, wipe…); see TRANSITION_KINDS. */
+export const TRANSITION_KIND_STORAGE = "stagecast.transitionKind";
 
 export function savedTransition(): number {
   try {
     const raw = localStorage.getItem(TRANSITION_STORAGE);
     const ms = raw === null ? TRANSITION_DEFAULT : Number(raw);
-    return Number.isFinite(ms) && ms >= 0 && ms <= 3000 ? ms : TRANSITION_DEFAULT;
+    return Number.isFinite(ms) && ms >= 0 && ms <= TRANSITION_MAX ? Math.round(ms) : TRANSITION_DEFAULT;
   } catch {
     return TRANSITION_DEFAULT;
   }
 }
+
+export function savedTransitionKind(): TransitionKind {
+  try {
+    const raw = localStorage.getItem(TRANSITION_KIND_STORAGE);
+    if (isTransitionKind(raw)) return raw;
+    // Before there were kinds, a length of 0 meant "cut".
+    return localStorage.getItem(TRANSITION_STORAGE) === "0" ? "cut" : "fade";
+  } catch {
+    return "fade";
+  }
+}
+
+/** Saves the transition; either part may be left out. Returns false when storage isn't available. */
+export function saveTransition(t: { kind?: TransitionKind; ms?: number }): boolean {
+  try {
+    if (t.kind) localStorage.setItem(TRANSITION_KIND_STORAGE, t.kind);
+    if (t.ms !== undefined) localStorage.setItem(TRANSITION_STORAGE, String(Math.round(Math.min(TRANSITION_MAX, Math.max(0, t.ms)))));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Fills a transition picker (a kind list and a length in seconds) and keeps it saved and current.
+ * Used in the operator's Clear section and in Preferences; both write the same setting.
+ */
+export function bindTransitionPicker(kindSel: HTMLSelectElement, secs: HTMLInputElement): void {
+  const groups = new Map<string, HTMLOptGroupElement>();
+  for (const t of TRANSITION_KINDS) {
+    let g = groups.get(t.group);
+    if (!g) {
+      g = document.createElement("optgroup");
+      g.label = t.group;
+      groups.set(t.group, g);
+      kindSel.appendChild(g);
+    }
+    g.appendChild(new Option(t.name, t.kind));
+  }
+  Object.assign(secs, { type: "number", min: "0", max: String(TRANSITION_MAX / 1000), step: "0.05" });
+  const show = (): void => {
+    const kind = savedTransitionKind();
+    kindSel.value = kind;
+    if (document.activeElement !== secs) secs.value = String(savedTransition() / 1000);
+    secs.disabled = kind === "cut";
+  };
+  show();
+  kindSel.addEventListener("change", () => {
+    const kind = isTransitionKind(kindSel.value) ? kindSel.value : "fade";
+    // Picking a moving transition with a length of 0 would look like a cut.
+    saveTransition({ kind, ms: kind !== "cut" && savedTransition() === 0 ? TRANSITION_DEFAULT : undefined });
+    show();
+  });
+  secs.addEventListener("change", () => {
+    // Something the field can't read as a number (it shows as empty) leaves the length as it was.
+    const n = secs.value.trim() === "" ? NaN : Number(secs.value.replace(",", "."));
+    if (Number.isFinite(n)) saveTransition({ ms: n * 1000 });
+    secs.value = String(savedTransition() / 1000);
+  });
+  window.addEventListener("storage", (e) => (e.key === TRANSITION_STORAGE || e.key === TRANSITION_KIND_STORAGE) && show());
+  window.addEventListener("focus", show);
+}
+
+/** Which display each output role last used, so the toolbar's Audience and Stage toggles reopen it there. */
+export const OUTPUT_ASSIGN_STORAGE = "stagecast.outputAssign";
+/** Displays set to open as a window instead of full screen (Preferences ▸ Displays ▸ Windowed). */
+export const WINDOWED_STORAGE = "stagecast.windowed";
+
+function readJson<T extends object>(key: string): Partial<T> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? "{}") as unknown;
+    return v && typeof v === "object" ? (v as Partial<T>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export const savedOutputAssign = (): Partial<Record<Role, number>> => readJson<Record<Role, number>>(OUTPUT_ASSIGN_STORAGE);
+
+export function rememberOutputAssign(role: Role, monitorIndex: number): void {
+  try {
+    localStorage.setItem(OUTPUT_ASSIGN_STORAGE, JSON.stringify({ ...savedOutputAssign(), [role]: monitorIndex }));
+  } catch {
+    /* only remembered until the app closes */
+  }
+}
+
+export const savedWindowed = (): Record<string, boolean> => readJson<Record<string, boolean>>(WINDOWED_STORAGE) as Record<string, boolean>;
+
+/** Full screen on the operator's own display would cover the operator window, so that one defaults to windowed. */
+export const outputWindowed = (m: { index: number; primary: boolean }, displayCount: number): boolean =>
+  savedWindowed()[String(m.index)] ?? (displayCount === 1 || m.primary);
 
 /** localStorage key for the stage display layout; set in Preferences ▸ Displays. */
 export const STAGE_LAYOUT_STORAGE = "stagecast.stageLayout";
@@ -313,42 +421,34 @@ function audience(root: HTMLElement, keyColor?: string): Renderer {
   return {
     update(f) {
       last = f;
-      const fadeMs = f.transitionMs ?? 0;
+      const kind = f.transition ?? "fade";
+      const fadeMs = kind === "cut" ? 0 : (f.transitionMs ?? 0);
       root.style.setProperty("--sc-fade", `${fadeMs}ms`);
       // Key outputs never show slide backgrounds or media (or play videos): the key colour must stay solid.
       const key = JSON.stringify(f.bg);
       if (!keyColor && key !== bgKey) {
         bgKey = key;
-        mountBackground(bgEl, f.bg, { clock: bgClock, fadeMs });
+        mountBackground(bgEl, f.bg, { clock: bgClock, fadeMs, kind });
       }
       const mKey = f.media ? `${f.media.kind}:${f.media.path}` : "";
       if (mediaEl && mKey !== mediaKey) {
         mediaKey = mKey;
-        mountBackground(mediaEl, f.media ?? { kind: "transparent" }, { clock: mediaClock, fadeMs });
+        mountBackground(mediaEl, f.media ?? { kind: "transparent" }, { clock: mediaClock, fadeMs, kind });
       }
       syncClocked();
-      // A new slide crossfades: a copy of the old text fades out while the new text fades in.
+      // A new slide transitions: a copy of the old text goes out while the new text comes in.
       const sKey = JSON.stringify([f.text, f.footer, f.boxes, f.theme, f.textFrame, f.clearText]);
       if (sKey !== slideKey) {
-        if (slideKey && fadeMs > 0 && slideEl.textContent) {
-          const ghost = slideEl.cloneNode(true) as HTMLElement;
-          ghost.classList.add("sc-ghost");
-          root.insertBefore(ghost, slideEl);
-          ghost.style.transition = `opacity ${fadeMs}ms ease`;
-          slideEl.style.transition = "none";
-          slideEl.style.opacity = "0";
-          void slideEl.offsetWidth;
-          ghost.style.opacity = "0";
-          slideEl.style.transition = `opacity ${fadeMs}ms ease`;
-          slideEl.style.opacity = "1";
-          window.setTimeout(() => ghost.remove(), fadeMs + 50);
-        } else if (!slideKey || !slideEl.textContent) {
-          // From nothing: start hidden (no transition), then fade in.
-          slideEl.style.transition = "none";
-          slideEl.style.opacity = "0";
-          void slideEl.offsetWidth;
-          slideEl.style.transition = fadeMs > 0 && slideKey ? `opacity ${fadeMs}ms ease` : "none";
-          slideEl.style.opacity = "1";
+        slideEl.getAnimations?.().forEach((a) => a.cancel());
+        if (slideKey && fadeMs > 0) {
+          if (slideEl.textContent) {
+            const ghost = slideEl.cloneNode(true) as HTMLElement;
+            ghost.classList.add("sc-ghost");
+            root.insertBefore(ghost, slideEl);
+            play(ghost, kind, "prev", false, fadeMs);
+            window.setTimeout(() => ghost.remove(), fadeMs + 50);
+          }
+          play(slideEl, kind, "next", false, fadeMs);
         }
         slideKey = sKey;
       }

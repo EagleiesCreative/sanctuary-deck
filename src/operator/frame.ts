@@ -1,5 +1,5 @@
 import { buildRemoteState } from "../shared/remote";
-import { createRenderer, savedTransition } from "../shared/render";
+import { createRenderer, savedTransition, savedTransitionKind } from "../shared/render";
 import { type Countdown, type Frame, type NamedTimer, DEFAULT_BG } from "../shared/types";
 import { invoke } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
@@ -46,6 +46,7 @@ export function buildFrame(): Frame {
     bgStart: bg.kind === "video" ? live.videoStart : undefined,
     media: mediaFrame(),
     transitionMs: savedTransition(),
+    transition: savedTransitionKind(),
     blackout: live.blackout,
     clearText: live.clearText,
     lowerThird: ui.lowerThird,

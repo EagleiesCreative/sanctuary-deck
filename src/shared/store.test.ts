@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeLibrary, parseLyrics } from "./store";
+import { mediaCueAt, normalizeLibrary, parseLyrics } from "./store";
 import { DEFAULT_THEME, type Song } from "./types";
 
 const song = (labels: string[]): Song => ({
@@ -81,5 +81,24 @@ describe("parseLyrics", () => {
   it("handles Windows line endings and blank input", () => {
     expect(parseLyrics("A\r\n\r\nB")).toHaveLength(2);
     expect(parseLyrics("  \n\n ")).toEqual([]);
+  });
+});
+
+describe("mediaCueAt", () => {
+  const pic = { kind: "image" as const, path: "/m/a.png", name: "a" };
+  const vid = { kind: "video" as const, path: "/m/b.mp4", name: "b" };
+  const slides = [{ id: "0" }, { id: "1", media: pic }, { id: "2" }, { id: "3", media: vid }, { id: "4" }].map((s) => ({ label: "", text: "", ...s }));
+
+  it("carries a slide's media to the following slides until one has its own", () => {
+    expect(mediaCueAt({ slides }, 0)).toBeNull();
+    expect(mediaCueAt({ slides }, 1)).toEqual({ cue: pic, from: 1 });
+    expect(mediaCueAt({ slides }, 2)).toEqual({ cue: pic, from: 1 });
+    expect(mediaCueAt({ slides }, 3)).toEqual({ cue: vid, from: 3 });
+    expect(mediaCueAt({ slides }, 4)).toEqual({ cue: vid, from: 3 });
+  });
+
+  it("copes with a slide number past the end", () => {
+    expect(mediaCueAt({ slides }, 99)).toEqual({ cue: vid, from: 3 });
+    expect(mediaCueAt({ slides: [] }, 0)).toBeNull();
   });
 });

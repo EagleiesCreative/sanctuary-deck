@@ -1,3 +1,4 @@
+import { drawLook, easeInOut, lookAt, type TransitionKind } from "../shared/transitions";
 import { lyricsFonts, lowerThirdFonts, drawLyrics, drawLowerThird } from "../shared/canvas-render";
 import { type Background, type Frame } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
@@ -69,23 +70,21 @@ const sendPicture = (source: NdiSource, img: ImageData): Promise<unknown> =>
   });
 
 /**
- * Crossfades NDI Lyrics from the last picture to `next` over `ms`, sending the in-between pictures.
- * Stops early when a newer frame is waiting (that one fades from wherever this got to).
+ * Plays the transition on NDI Lyrics from the last picture to `next` over `ms`, sending the
+ * in-between pictures. Stops early when a newer frame is waiting (that one starts from wherever this got to).
  */
-async function fadeLyrics(next: CanvasRenderingContext2D, ms: number): Promise<void> {
-  if (!ndiPrev || ms <= 0) return;
+async function fadeLyrics(next: CanvasRenderingContext2D, ms: number, kind: TransitionKind): Promise<void> {
+  if (!ndiPrev || ms <= 0 || kind === "cut") return;
   ndiBlend ??= canvas2d();
   const steps = Math.max(2, Math.round((ms / 1000) * NDI_FADE_FPS));
   const t0 = performance.now();
   for (let i = 1; i < steps; i++) {
     if (ndiPending) return;
-    const t = i / steps;
+    // NDI Lyrics can be see-through (for keying), so the old picture always has to go by itself.
+    const look = lookAt(kind, easeInOut(i / steps), false);
     ndiBlend.clearRect(0, 0, NDI_W, NDI_H);
-    ndiBlend.globalAlpha = 1 - t;
-    ndiBlend.drawImage(ndiPrev.canvas, 0, 0);
-    ndiBlend.globalAlpha = t;
-    ndiBlend.drawImage(next.canvas, 0, 0);
-    ndiBlend.globalAlpha = 1;
+    drawLook(ndiBlend, ndiPrev.canvas, look.prev, NDI_W, NDI_H);
+    drawLook(ndiBlend, next.canvas, look.next, NDI_W, NDI_H);
     await sendPicture("lyrics", ndiBlend.getImageData(0, 0, NDI_W, NDI_H));
     const wait = t0 + (ms * (i + 1)) / steps - performance.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -164,7 +163,7 @@ async function sendNdi(f: Frame): Promise<void> {
           drawLyrics(fresh, f, NDI_W, NDI_H, null);
           img = fresh.getImageData(0, 0, NDI_W, NDI_H);
         }
-        await fadeLyrics(ndiContexts().lyrics, f.transitionMs ?? 0);
+        await fadeLyrics(ndiContexts().lyrics, f.transitionMs ?? 0, f.transition ?? "fade");
       } else {
         drawLowerThird(ctx, f, NDI_W, NDI_H);
         img = ctx.getImageData(0, 0, NDI_W, NDI_H);

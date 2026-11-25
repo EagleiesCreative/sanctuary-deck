@@ -1,13 +1,10 @@
-import { parsePptx } from "../shared/pptx";
+import { parsePptx, type PptxDeck } from "../shared/pptx";
 import { uid } from "../shared/store";
 import { type Song } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { message as alertBox } from "@tauri-apps/plugin-dialog";
-import { baseName, extOf, fileTitle, toast, plural } from "./dom";
-import { lib } from "./state";
-import { addToPlaylist } from "./playlist";
-import { renderLibrary } from "./library";
-import { mediaFolderHeader } from "./media-folder";
+import { baseName, extOf } from "./dom";
+import { mediaFolder, mediaFolderHeader } from "./media-folder";
 
 // ---------------------------------------------------------------- import
 
@@ -27,23 +24,28 @@ export async function readBytes(path: string): Promise<ArrayBuffer> {
 export const saveMedia = (bytes: Uint8Array, ext: string): Promise<string> =>
   invoke<string>("save_media", bytes, { headers: { "x-ext": ext, ...mediaFolderHeader() } });
 
-/** A PowerPoint deck becomes one presentation: its text per slide, with a big picture as that slide's background. */
-export async function importPptx(path: string): Promise<void> {
-  try {
-    if (extOf(path) === "ppt") throw new Error("Old .ppt files can't be read. In PowerPoint, choose File > Save As > .pptx, then import that.");
-    const deck = parsePptx(await readBytes(path));
-    const slides: Song["slides"] = [];
-    for (const s of deck.slides) {
-      const slide: Song["slides"][number] = { id: uid(), label: s.label, text: s.text };
-      if (s.image) slide.bg = { kind: "image", path: await saveMedia(s.image.bytes, s.image.ext) };
-      slides.push(slide);
-    }
-    const song: Song = { id: uid(), kind: "song", title: fileTitle(path), author: "PowerPoint", slides, bg: { kind: "transparent" } };
-    lib.songs.push(song);
-    addToPlaylist(song.id);
-    renderLibrary();
-    toast(`Imported “${song.title}” · ${plural(slides.length, "slide")}`);
-  } catch (err) {
-    reportError(`Could not import ${baseName(path)}.`, err);
+/** Reads a PowerPoint deck's text and big pictures. Old .ppt files can't be read. */
+export async function readPptx(path: string): Promise<PptxDeck> {
+  if (extOf(path) === "ppt") throw new Error("Old .ppt files can't be read. In PowerPoint, choose File > Save As > .pptx, then import that.");
+  return parsePptx(await readBytes(path));
+}
+
+/** A deck's text, one slide per PowerPoint slide, with a big picture kept as that slide's background. */
+export async function pptxTextSlides(deck: PptxDeck): Promise<Song["slides"]> {
+  const slides: Song["slides"] = [];
+  for (const s of deck.slides) {
+    const slide: Song["slides"][number] = { id: uid(), label: s.label, text: s.text };
+    if (s.image) slide.bg = { kind: "image", path: await saveMedia(s.image.bytes, s.image.ext) };
+    slides.push(slide);
   }
+  return slides;
+}
+
+/**
+ * Every slide exactly as designed, as a picture: PowerPoint (Windows) or Keynote (Mac) exports
+ * them into the team media folder when one is set, else the app's own.
+ */
+export async function pptxPictureSlides(path: string): Promise<Song["slides"]> {
+  const pics = await invoke<string[]>("pptx_slide_images", { path, teamDir: mediaFolder() || null });
+  return pics.map((p, i) => ({ id: uid(), label: `Slide ${i + 1}`, text: "", bg: { kind: "image", path: p } }));
 }

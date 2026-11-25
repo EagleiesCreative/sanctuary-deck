@@ -4,7 +4,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import "./base.css";
 import "./prefs.css";
 import { hydrateIcons } from "./shared/icons";
-import { KEY_COLOR_STORAGE, savedKeyColor, savedStageLayout, savedTransition, STAGE_LAYOUT_STORAGE, TRANSITION_STORAGE, TRANSITIONS } from "./shared/render";
+import { cssFont, outputWindowed, rememberOutputAssign, savedWindowed, WINDOWED_STORAGE, KEY_COLOR_STORAGE, savedKeyColor, savedStageLayout, STAGE_LAYOUT_STORAGE, bindTransitionPicker } from "./shared/render";
 import { DEFAULT_THEME, STAGE_LAYOUTS, type MonitorInfo, type OutputInfo, type Role, type StageLayout, type Theme } from "./shared/types";
 
 const $ = <T extends HTMLElement>(id: string): T => {
@@ -80,9 +80,25 @@ function changeTheme(patch: Partial<Theme>): void {
   renderTheme();
 }
 
+// Every font installed on this computer, each shown in its own face (as in the editor's picker).
 const font = $<HTMLSelectElement>("th-font");
-if (![...font.options].some((o) => o.value === theme.font)) font.add(new Option(theme.font.split(",")[0], theme.font));
-font.value = theme.font;
+const firstFamily = (f: string): string => f.split(",")[0].trim().replace(/^["']|["']$/g, "");
+function fillFonts(names: string[]): void {
+  const current = firstFamily(theme.font);
+  const list = names.includes(current) || !current ? names : [current, ...names];
+  font.replaceChildren(
+    ...list.map((n) => {
+      const o = new Option(n, n === current ? theme.font : n);
+      o.style.fontFamily = cssFont(n);
+      return o;
+    }),
+  );
+  font.value = theme.font;
+}
+fillFonts([]);
+void invoke<string[]>("list_fonts")
+  .then((names) => Array.isArray(names) && names.length && fillFonts(names))
+  .catch(() => undefined);
 $<HTMLInputElement>("th-size").value = String(theme.size);
 $<HTMLInputElement>("th-color").value = theme.color;
 $<HTMLInputElement>("th-shadow").checked = theme.shadow;
@@ -100,22 +116,13 @@ document.querySelectorAll<HTMLElement>("[data-align]").forEach((b) =>
 
 // ---------------------------------------------------------------- displays
 
-const WINDOWED_KEY = "stagecast.windowed";
 let monitors: MonitorInfo[] = [];
 let outputs: OutputInfo[] = [];
 
-function loadWindowed(): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem(WINDOWED_KEY) ?? "{}") as Record<string, boolean>;
-  } catch {
-    return {};
-  }
-}
-/** Fullscreen on the primary display would cover the operator window, so that one defaults to windowed. */
-const isWindowed = (m: MonitorInfo): boolean => loadWindowed()[String(m.index)] ?? (monitors.length === 1 || m.primary);
+const isWindowed = (m: MonitorInfo): boolean => outputWindowed(m, monitors.length);
 function setWindowed(m: number, on: boolean): void {
   try {
-    localStorage.setItem(WINDOWED_KEY, JSON.stringify({ ...loadWindowed(), [String(m)]: on }));
+    localStorage.setItem(WINDOWED_STORAGE, JSON.stringify({ ...savedWindowed(), [String(m)]: on }));
   } catch {
     /* ignore */
   }
@@ -160,6 +167,7 @@ async function setOutput(monitorIndex: number, role: Role | "off"): Promise<void
     if (role === "off") await invoke("close_output", { monitorIndex });
     else {
       const mon = monitors.find((m) => m.index === monitorIndex);
+      rememberOutputAssign(role, monitorIndex);
       await invoke("open_output", { monitorIndex, role, fullscreen: mon ? !isWindowed(mon) : false });
     }
   } catch (err) {
@@ -238,16 +246,7 @@ stageLayout.addEventListener("change", () => {
 // ---------------------------------------------------------------- transitions
 
 // The operator reads this on every change it sends, so there's nothing to announce.
-const transition = $<HTMLSelectElement>("transition");
-for (const t of TRANSITIONS) transition.add(new Option(t.name, String(t.ms)));
-transition.value = String(savedTransition());
-transition.addEventListener("change", () => {
-  try {
-    localStorage.setItem(TRANSITION_STORAGE, transition.value);
-  } catch {
-    /* storage unavailable: stays at the default */
-  }
-});
+bindTransitionPicker($<HTMLSelectElement>("transition"), $<HTMLInputElement>("transition-secs"));
 
 // ---------------------------------------------------------------- shared library folder
 

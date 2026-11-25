@@ -1,3 +1,4 @@
+import type { TransitionKind } from "./transitions";
 export type Role = "audience" | "stage" | "stream" | "key" | "chroma";
 
 export type Background =
@@ -25,6 +26,19 @@ export interface Slide {
   style?: Partial<Theme>;
   /** A sound or backing track that starts when this slide goes live (on the Cue channel). */
   audio?: SlideAudio;
+  /**
+   * A picture or video for the media layer, put there when this slide goes live. It stays behind
+   * the following slides until one of them has its own (see mediaCueAt).
+   */
+  media?: SlideMedia;
+}
+
+export interface SlideMedia {
+  /** The media library item it came from, when there is one. */
+  id?: string;
+  kind: "image" | "video";
+  path: string;
+  name: string;
 }
 
 export interface SlideAudio {
@@ -250,8 +264,10 @@ export interface Frame {
   bgStart?: number;
   /** The media layer: a picture or video under the slides (the slide's own background covers it). */
   media?: MediaView | null;
-  /** Crossfade length for slides, backgrounds, media and blackout; 0 = cut. */
+  /** Transition length for slides, backgrounds, media and blackout; 0 = cut. */
   transitionMs?: number;
+  /** How slides, backgrounds and media change (blackout always fades); default fade. */
+  transition?: TransitionKind;
   blackout: boolean;
   clearText: boolean;
   lowerThird: LowerThird;

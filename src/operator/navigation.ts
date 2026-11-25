@@ -3,6 +3,7 @@ import { activeServiceId } from "./services";
 import { renderPlaylist, renderStack } from "./show-view";
 import { push } from "./frame";
 import { nextAuto } from "../shared/advance";
+import { mediaCueAt } from "../shared/store";
 import { playSlideAudio, stopCue, syncVideoSound } from "./audio";
 import { hideAllOverlays } from "./overlays";
 import { runItemMacro } from "./macros";
@@ -66,13 +67,19 @@ export function goLive(item: number, slide: number, play = true): void {
     const m = lib.media.find((x) => x.id === song.mediaId);
     showMedia(m ?? { id: song.id, kind: song.bg.kind, path: localPath(song.bg.path), name: song.title });
     syncVideoSound(null);
-  } else if (audio) playSlideAudio({ ...audio, path: localPath(audio.path) });
-  else
-    syncVideoSound(song.slides[slide].bg ?? song.bg ?? null, () => {
-      // Opening the file takes a moment: start the pictures' clock when the sound really begins.
-      live.videoStart = Date.now();
-      push();
-    });
+  } else {
+    // A picture or video dropped on this slide (or an earlier one) goes on the media layer;
+    // showMedia leaves it alone when it's already playing, so it carries on behind the next slides.
+    const at = mediaCueAt(song, slide);
+    if (at) showMedia({ id: at.cue.id ?? at.cue.path, kind: at.cue.kind, path: localPath(at.cue.path), name: at.cue.name });
+    if (audio) playSlideAudio({ ...audio, path: localPath(audio.path) });
+    else
+      syncVideoSound(song.slides[slide].bg ?? song.bg ?? null, () => {
+        // Opening the file takes a moment: start the pictures' clock when the sound really begins.
+        live.videoStart = Date.now();
+        push();
+      });
+  }
   // An item's macro runs once, when the show moves onto it (not on a resume after a crash).
   if (entering && play) runItemMacro(item);
   const card = document.querySelector(`#pres-${item} .slide.live`);

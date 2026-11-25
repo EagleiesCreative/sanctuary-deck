@@ -129,6 +129,9 @@ body.not-mac .tl-space {
 .out-btn:hover {
   background: var(--fill-strong);
 }
+.out-btn.on {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent);
+}
 .dot {
   width: 7px;
   height: 7px;
@@ -228,6 +231,83 @@ body.not-mac .tl-space {
   padding: 0;
   flex: 1;
   min-height: 0;
+}
+/* Playlists: one folder row each; the open one's items sit indented under it. */
+.pl-tree {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pl-tree > .pl-list {
+  flex: none;
+  padding-left: 12px;
+}
+.pl-svc {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 24px;
+  padding-right: 4px;
+  border-radius: 5px;
+}
+.pl-svc:hover {
+  background: var(--hover);
+}
+.pl-svc-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 4px 0 4px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.pl-svc-row .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-svc .chev {
+  display: flex;
+  color: var(--faint);
+  transition: transform var(--ease);
+}
+.pl-svc.open:not(.folded) .chev {
+  transform: rotate(90deg);
+}
+.pl-svc.open .name {
+  font-weight: 600;
+}
+.pl-svc-tools {
+  display: none;
+}
+.pl-svc:hover .pl-svc-tools,
+.pl-svc:focus-within .pl-svc-tools {
+  display: flex;
+}
+.pl-svc-tools button {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.pl-svc-tools button:hover {
+  color: #fff;
+  background: var(--hover);
 }
 .pl-item {
   position: relative;
@@ -526,6 +606,75 @@ body.not-mac .tl-space {
   text-align: center;
   font-size: 4cqw;
   opacity: 0.85;
+}
+/* Media dropped on a slide (see slideCard): under the text; faded on the slides it carries over to. */
+.slide .thumb .cue-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+}
+.slide .thumb .cue-bg video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.slide .thumb .cue-bg.carried {
+  opacity: 0.4;
+}
+.slide .thumb .cue-tag {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  z-index: 2;
+}
+.slide .thumb .cue-tag button {
+  display: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  color: #fff;
+}
+.slide:hover .thumb .cue-tag button {
+  display: grid;
+}
+.slide.drop-target .thumb {
+  box-shadow: 0 0 0 2px #bf5af2;
+}
+body.media-dragging,
+body.media-dragging * {
+  cursor: copy !important;
+  user-select: none;
+}
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  max-width: 180px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: rgba(30, 30, 32, 0.92);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15), 0 4px 12px rgba(0, 0, 0, 0.4);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.media-tile {
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .slide .thumb .audio-tag {
   position: absolute;
@@ -1557,12 +1706,87 @@ body.not-mac .tl-space {
   flex-direction: column;
   gap: 6px;
 }
-.blackout {
-  height: 24px;
+/* Clear: one icon per layer, tinted in that layer's colour while it's on air. */
+.clr-head {
+  justify-content: space-between;
 }
-.blackout[aria-pressed="true"] {
-  background: var(--live);
-  color: #fff;
+.insp-section .clr-trans {
+  display: flex;
+  flex-direction: row;
+  margin: 0 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  font-weight: 400;
+  color: var(--faint);
+}
+.clr-trans select,
+.clr-trans input {
+  width: auto;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+.clr-trans select {
+  max-width: 128px;
+}
+.clr-trans input {
+  width: 40px;
+  text-align: right;
+}
+.clr-trans input:disabled {
+  opacity: 0.4;
+}
+.clr-row {
+  display: flex;
+  gap: 4px;
+}
+.clr-seg {
+  flex: 1;
+}
+.clr-seg .clr-b {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: 24px;
+  border-radius: 0;
+}
+/* One joined strip: only the two ends are rounded. */
+.clr-seg .clr-b:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.clr-seg .clr-b:last-child {
+  border-radius: 0 5px 5px 0;
+}
+.clr-b {
+  color: var(--muted);
+  transition: background var(--ease), color var(--ease), box-shadow var(--ease);
+}
+.clr-b.on {
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+}
+.clr-b.held {
+  color: var(--c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 14%, transparent) 0 4px, transparent 4px 8px);
+}
+.clr-black {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  background: var(--fill);
+  border: 0;
+  border-radius: 7px;
+}
+.clr-black:hover {
+  color: var(--live);
+}
+.clr-black.on {
+  background: color-mix(in srgb, var(--live) 30%, transparent);
 }
 .insp-divider {
   height: 1px;
@@ -1753,6 +1977,11 @@ body.dragging #app::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#imp-mode button[aria-checked="true"] {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-weight: 500;
 }
 .dlg-field {
   display: grid;

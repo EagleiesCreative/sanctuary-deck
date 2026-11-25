@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { newCountdown } from "./countdown";
 import { cleanMacros } from "./macros";
-import { DEFAULT_PRESETS, DEFAULT_THEME, SECTION_COLORS, type Background, type Countdown, type Macro, type MediaItem, type MusicPlaylist, type Overlay, type PlaylistItem, type Service, type Slide, type Song, type TextPreset, type Theme } from "./types";
+import { DEFAULT_PRESETS, DEFAULT_THEME, SECTION_COLORS, type Background, type Countdown, type Macro, type MediaItem, type MusicPlaylist, type Overlay, type PlaylistItem, type Service, type Slide, type SlideMedia, type Song, type TextPreset, type Theme } from "./types";
 
 const KEY = "stagecast.v1";
 
@@ -251,4 +251,16 @@ export function saveLibrary(lib: Library): void {
       pending = null;
       if (next) saveLibrary(next);
     });
+}
+
+/**
+ * The media cue in force on slide `i`: the nearest slide at or before it that has one, so a
+ * picture dropped on slide 1 stays behind slides 2, 3… until a slide brings its own.
+ */
+export function mediaCueAt(song: { slides: readonly Slide[] }, i: number): { cue: SlideMedia; from: number } | null {
+  for (let k = Math.min(i, song.slides.length - 1); k >= 0; k--) {
+    const cue = song.slides[k].media;
+    if (cue) return { cue, from: k };
+  }
+  return null;
 }

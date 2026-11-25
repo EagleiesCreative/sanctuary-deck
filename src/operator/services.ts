@@ -10,11 +10,17 @@ import type { Service } from "../shared/types";
 import { $, esc, plural } from "./dom";
 import { lib, persist, ui } from "./state";
 import { renderPlaylist, renderStack, renderNow } from "./show-view";
+import { addSection } from "./playlist";
+import { icon } from "../shared/icons";
 
 const ACTIVE_KEY = "stagecast.service";
 let activeId = "";
 /** The shown service's items as last stamped, to notice edits (see stampActiveService). */
 let stamped = "";
+/** The open playlist's items folded away in the sidebar. */
+let folded = false;
+
+const fmtDate = (d?: string): string => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
 
 /** Services in list order: dated ones by date, then undated ones by name. */
 export function sortedServices(): Service[] {
@@ -93,10 +99,42 @@ export function switchService(id: string): void {
   renderNow();
 }
 
-/** The toolbar title: the shown service's name, which opens the service menu. */
+/** The toolbar title (the shown playlist's name, which opens the playlist menu) and the sidebar's Playlists. */
 export function renderTitle(): void {
   const svc = activeService();
   $("svc-pick").innerHTML = `${esc(svc?.name ?? "Playlist")}<span class="svc-caret" aria-hidden="true">▾</span>`;
+  renderServiceTree();
+}
+
+/**
+ * The sidebar's Playlists: one folder row per playlist. The open one holds its running order
+ * (the #playlist list, moved under its row); clicking another opens it instead.
+ */
+export function renderServiceTree(): void {
+  const list = $("playlist");
+  const tree = $("pl-tree");
+  tree.innerHTML = sortedServices()
+    .map((s) => {
+      const open = s.id === activeId;
+      const meta = [fmtDate(s.date), open ? "" : String(s.items.filter((p) => p.songId).length)].filter(Boolean).join(" · ");
+      const tools = open
+        ? `<span class="pl-svc-tools">
+            <button data-act="svc-section" title="Add a section" aria-label="Add a section">${icon("plus", 12)}</button>
+            <button data-act="svc-more" title="Rename, change date or delete" aria-label="Playlist options" aria-haspopup="menu">${icon("more", 14)}</button>
+          </span>`
+        : "";
+      return `<div class="pl-svc${open ? " open" : ""}${open && folded ? " folded" : ""}">
+        <button class="pl-svc-row" data-act="svc-open" data-id="${esc(s.id)}" role="treeitem" aria-expanded="${open && !folded}" title="${open ? "Show or hide its items" : "Open this playlist"}">
+          <span class="chev">${icon("chevron", 11)}</span>
+          <span class="name">${esc(s.name)}</span>
+          <span class="side-count">${esc(meta)}</span>
+        </button>
+        ${tools}
+      </div>`;
+    })
+    .join("");
+  tree.querySelector(".pl-svc.open")?.after(list);
+  list.hidden = folded;
 }
 
 // ---- menu
@@ -105,10 +143,9 @@ function closeMenu(): void {
   $("svc-menu").hidden = true;
 }
 
-function openMenu(): void {
+function openMenu(anchor: HTMLElement = $("svc-pick")): void {
   const menu = $("svc-menu");
   if (!menu.hidden) return closeMenu();
-  const fmtDate = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
   menu.innerHTML =
     sortedServices()
       .map(
@@ -117,10 +154,10 @@ function openMenu(): void {
       )
       .join("") +
     `<div class="mp-sep"></div>
-    <button data-act="svc-new">New service…</button>
+    <button data-act="svc-new">New playlist…</button>
     <button data-act="svc-rename">Rename or change date…</button>
-    <button data-act="svc-delete"${lib.services.length < 2 ? " disabled" : ""}>Delete this service…</button>`;
-  const r = $("svc-pick").getBoundingClientRect();
+    <button data-act="svc-delete"${lib.services.length < 2 ? " disabled" : ""}>Delete this playlist…</button>`;
+  const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
   menu.style.top = `${Math.round(r.bottom + 4)}px`;
   menu.hidden = false;
@@ -139,7 +176,7 @@ function nextSunday(): string {
 
 function openDialog(svc?: Service): void {
   editingId = svc?.id ?? "";
-  $("svc-dlg-title").textContent = svc ? "Rename service" : "New service";
+  $("svc-dlg-title").textContent = svc ? "Rename playlist" : "New playlist";
   $<HTMLInputElement>("svc-name").value = svc?.name ?? "";
   $<HTMLInputElement>("svc-date").value = svc ? (svc.date ?? "") : nextSunday();
   $<HTMLDialogElement>("svc-dlg").showModal();
@@ -147,7 +184,7 @@ function openDialog(svc?: Service): void {
 }
 
 function saveDialog(): void {
-  const name = $<HTMLInputElement>("svc-name").value.trim() || "Service";
+  const name = $<HTMLInputElement>("svc-name").value.trim() || "Playlist";
   const date = $<HTMLInputElement>("svc-date").value || undefined;
   const existing = lib.services.find((s) => s.id === editingId);
   if (existing) {
@@ -169,8 +206,8 @@ async function deleteActive(): Promise<void> {
   const svc = activeService();
   if (!svc || lib.services.length < 2) return;
   const n = svc.items.filter((p) => p.songId).length;
-  const ok = await ask(`Delete the service “${svc.name}”${n ? ` and its running order (${plural(n, "item")})` : ""}? The songs stay in the library.`, {
-    title: "Delete service",
+  const ok = await ask(`Delete the playlist “${svc.name}”${n ? ` and its ${plural(n, "item")}` : ""}? The songs stay in the library.`, {
+    title: "Delete playlist",
     kind: "warning",
   });
   if (!ok) return;
@@ -204,7 +241,26 @@ export function initServices(): void {
     else if (b.dataset.act === "svc-delete") void deleteActive();
   });
   document.addEventListener("click", (e) => {
-    if (!(e.target as HTMLElement).closest("#svc-menu, #svc-pick")) closeMenu();
+    if (!(e.target as HTMLElement).closest("#svc-menu, #svc-pick, [data-act='svc-more']")) closeMenu();
+  });
+  $("btn-new-playlist").addEventListener("click", () => openDialog());
+  $("pl-tree").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
+    if (!b) return;
+    if (b.dataset.act === "svc-open") {
+      const id = b.dataset.id ?? "";
+      if (id === activeId) folded = !folded;
+      else folded = false;
+      if (id === activeId) renderServiceTree();
+      else switchService(id);
+    } else if (b.dataset.act === "svc-section") {
+      folded = false;
+      renderServiceTree();
+      addSection();
+    } else if (b.dataset.act === "svc-more") {
+      e.stopPropagation();
+      openMenu(b);
+    }
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeMenu();

@@ -2,6 +2,7 @@ mod audio;
 mod ndi;
 mod remote;
 mod shared;
+mod slides;
 mod storage;
 
 use std::collections::BTreeSet;
@@ -585,6 +586,33 @@ async fn save_media(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<
     .map_err(|e| e.to_string())?
 }
 
+/// Exports every slide of a PowerPoint deck as a picture (PowerPoint on Windows, Keynote on Mac)
+/// into a new folder: the team media folder's "Imported" when `team_dir` is set, else the app's media folder.
+#[tauri::command]
+async fn pptx_slide_images(
+    app: AppHandle,
+    path: String,
+    team_dir: Option<String>,
+) -> Result<Vec<String>, String> {
+    let base = match team_dir.map(PathBuf::from).filter(|d| d.is_dir()) {
+        Some(d) => d.join("Imported"),
+        None => data_dir(&app)?.join("media"),
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let out = base.join(format!("pptx-{stamp}"));
+    blocking(move || {
+        let res = slides::export_pngs(std::path::Path::new(&path), &out);
+        if res.is_err() {
+            let _ = std::fs::remove_dir_all(&out);
+        }
+        res
+    })
+    .await
+}
+
 /// Undoes `encodeURIComponent` (headers carry only ASCII, folder names may not be).
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -863,6 +891,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            pptx_slide_images,
             list_monitors,
             list_outputs,
             open_output,
