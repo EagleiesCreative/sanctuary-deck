@@ -34,3 +34,14 @@ public func applyIncoming(songs: inout [Song], services: inout [Service], look: 
         return true
     }
 }
+
+/// Who made a conflict copy and when, for the conflicts list: a copy is named `<id>.conflict-<machine>-<secs>.json`.
+public func describeCopy(file: String, modifiedSecs: Int) -> (machine: String?, at: Date) {
+    if let m = file.range(of: #"\.conflict-(.+)-(\d{9,})\.json$"#, options: .regularExpression) {
+        let parts = file[m].dropFirst(".conflict-".count).dropLast(".json".count)
+        if let dash = parts.lastIndex(of: "-"), let secs = Double(parts[parts.index(after: dash)...]) {
+            return (String(parts[..<dash]), Date(timeIntervalSince1970: secs))
+        }
+    }
+    return (nil, Date(timeIntervalSince1970: Double(modifiedSecs)))
+}

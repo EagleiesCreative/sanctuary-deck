@@ -2,10 +2,11 @@ import SwiftUI
 
 @main
 struct StagecastApp: App {
+    @State private var model = AppModel()
+
     var body: some Scene {
         WindowGroup {
-            Text("Stagecast")
-                .frame(minWidth: 480, minHeight: 320)
+            MainView().environment(model)
         }
     }
 }

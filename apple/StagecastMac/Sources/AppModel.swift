@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import StagecastCore
@@ -27,10 +28,47 @@ final class AppModel {
 
     // MARK: derived
 
+    /// True until a library folder is open (the first-run screen shows).
+    var needsFolder: Bool { library.folderURL == nil }
+
+    /// The presentation of the highlighted playlist entry, whose slides the Show view lists.
+    var selectedSong: Song? { ctx.itemSong(show.selected) }
+
     var shownItems: [PlaylistItem] { library.services.first { $0.id == shownServiceID }?.items ?? [] }
 
     var ctx: ShowContext {
         ShowContext(playlist: shownItems, services: library.services, songs: library.songs, shownServiceID: shownServiceID)
+    }
+
+    // MARK: choosing the library folder
+
+    /// Asks for an existing library folder, remembers it and opens it.
+    func chooseLibraryFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose your Stagecast library folder (a shared Google Drive or Dropbox folder works)."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        open(remembering: url)
+    }
+
+    /// Asks where to make a new, empty library folder, then opens it.
+    func createLibraryFolder() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Stagecast Library"
+        panel.prompt = "Create"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        catch { lastError = error.localizedDescription; return }
+        open(remembering: url)
+    }
+
+    private func open(remembering url: URL) {
+        try? FolderAccess.remember(url, defaults: defaults)
+        Task { await openLibrary(url) }
     }
 
     // MARK: opening
@@ -113,6 +151,25 @@ final class AppModel {
     func moveItem(_ i: Int, to j: Int) { editPlaylist(create: false) { $0.move(i, to: j) } }
     func removeItem(_ i: Int) { editPlaylist(create: false) { $0.remove(i) } }
     func renameSection(_ i: Int, to title: String) { editPlaylist(create: false) { $0.rename(section: i, to: title) } }
+
+    /// Highlights a playlist entry (it is not shown on the outputs until the operator goes live).
+    func select(item i: Int) {
+        guard shownItems.indices.contains(i) else { return }
+        show.selected = i
+    }
+
+    /// Moves an entry the way a drag does: to `dest`, counted before it was taken out. Done as adjacent
+    /// swaps so the live slide follows its entry exactly.
+    func moveItem(from i: Int, insertingAt dest: Int) {
+        let target = dest > i ? dest - 1 : dest
+        var current = i
+        while current != target, shownItems.indices.contains(current) {
+            let step = target > current ? current + 1 : current - 1
+            guard shownItems.indices.contains(step) else { break }
+            moveItem(current, to: step)
+            current = step
+        }
+    }
 
     func selectService(_ id: String) {
         guard library.services.contains(where: { $0.id == id }) else { return }

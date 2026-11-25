@@ -65,6 +65,10 @@ public struct ConflictFile: Sendable, Equatable {
     public let file: String
     public let json: String
     public let modifiedSecs: Int
+
+    public init(kind: ItemKind, id: String, file: String, json: String, modifiedSecs: Int) {
+        self.kind = kind; self.id = id; self.file = file; self.json = json; self.modifiedSecs = modifiedSecs
+    }
 }
 
 public struct Snapshot: Sendable, Equatable {

@@ -29,3 +29,16 @@ import Testing
         #expect(isoDay(day(2026, 1, 5), calendar: cal) == "2026-01-05")
     }
 }
+
+@Suite struct DescribeCopyTests {
+    @Test func readsMachineAndTimeFromAConflictCopyName() {
+        let d = describeCopy(file: "a1.conflict-Dan-s-Mac-1764000000.json", modifiedSecs: 5)
+        #expect(d.machine == "Dan-s-Mac" && d.at == Date(timeIntervalSince1970: 1_764_000_000))
+        let look = describeCopy(file: "look.conflict-pc-1764000000.json", modifiedSecs: 5)
+        #expect(look.machine == "pc")
+    }
+    @Test func otherNamesFallBackToTheModifiedTime() {
+        let d = describeCopy(file: "a1 (conflicted copy).json", modifiedSecs: 1234)
+        #expect(d.machine == nil && d.at == Date(timeIntervalSince1970: 1234))
+    }
+}
