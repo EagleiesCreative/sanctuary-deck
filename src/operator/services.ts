@@ -133,8 +133,8 @@ export function renderServiceTree(): void {
       </div>`;
     })
     .join("");
-  tree.querySelector(".pl-svc.open")?.after(list);
-  list.hidden = folded;
+  // The running order has its own section under the playlists; folding no longer hides it.
+  list.hidden = false;
 }
 
 // ---- menu

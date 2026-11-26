@@ -1,5 +1,8 @@
-﻿import { EASING_CSS, isTransitionKind, keyframes, TRANSITION_KINDS, type TransitionKind } from "./transitions";
+﻿import type { Behind, OutputLayer } from "./outputs";
+import { EASING_CSS, isTransitionKind, keyframes, TRANSITION_KINDS, type TransitionKind } from "./transitions";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { applyLook, mountShape } from "./objects";
+import { cameraVideo } from "./camera";
 import "./render.css";
 import { DEFAULT_BG, DEFAULT_THEME, type Background, type BoxFrame, type Frame, type MediaClock, type Role, type StageLayout, type Theme, type TimerState, STAGE_LAYOUTS } from "./types";
 
@@ -90,7 +93,7 @@ function syncClocked(): void {
 }
 
 /** Keeps a video on a shared clock (see MediaClock), checked four times a second until it leaves the page. */
-function followClock(v: HTMLVideoElement, clock: () => MediaClock | undefined): void {
+export function followClock(v: HTMLVideoElement, clock: () => MediaClock | undefined): void {
   const sync = () => {
     if (!v.isConnected && v.readyState > 0) {
       clocked.delete(sync);
@@ -228,7 +231,6 @@ export function mountBackground(host: HTMLElement, bg: Background, opts: MountOp
 }
 
 /** Solid backgrounds for the key outputs: vMix keys out black (Luma Key) or a colour (Colour Key). */
-export const KEY_BLACK = "#000000";
 export const KEY_GREEN = "#00b140";
 /** localStorage key for the colour behind "Key (colour)" and "Stream"; set in Preferences ▸ Displays. */
 export const KEY_COLOR_STORAGE = "stagecast.keyColor";
@@ -323,36 +325,6 @@ export function bindTransitionPicker(kindSel: HTMLSelectElement, secs: HTMLInput
   window.addEventListener("focus", show);
 }
 
-/** Which display each output role last used, so the toolbar's Audience and Stage toggles reopen it there. */
-export const OUTPUT_ASSIGN_STORAGE = "stagecast.outputAssign";
-/** Displays set to open as a window instead of full screen (Preferences ▸ Displays ▸ Windowed). */
-export const WINDOWED_STORAGE = "stagecast.windowed";
-
-function readJson<T extends object>(key: string): Partial<T> {
-  try {
-    const v = JSON.parse(localStorage.getItem(key) ?? "{}") as unknown;
-    return v && typeof v === "object" ? (v as Partial<T>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export const savedOutputAssign = (): Partial<Record<Role, number>> => readJson<Record<Role, number>>(OUTPUT_ASSIGN_STORAGE);
-
-export function rememberOutputAssign(role: Role, monitorIndex: number): void {
-  try {
-    localStorage.setItem(OUTPUT_ASSIGN_STORAGE, JSON.stringify({ ...savedOutputAssign(), [role]: monitorIndex }));
-  } catch {
-    /* only remembered until the app closes */
-  }
-}
-
-export const savedWindowed = (): Record<string, boolean> => readJson<Record<string, boolean>>(WINDOWED_STORAGE) as Record<string, boolean>;
-
-/** Full screen on the operator's own display would cover the operator window, so that one defaults to windowed. */
-export const outputWindowed = (m: { index: number; primary: boolean }, displayCount: number): boolean =>
-  savedWindowed()[String(m.index)] ?? (displayCount === 1 || m.primary);
-
 /** localStorage key for the stage display layout; set in Preferences ▸ Displays. */
 export const STAGE_LAYOUT_STORAGE = "stagecast.stageLayout";
 
@@ -374,27 +346,56 @@ export function applyKeyColor(color: string): void {
   document.documentElement.style.setProperty("--sc-key", color);
 }
 
+/** Which layers a "show" output draws, and what fills the picture behind them (see shared/outputs.ts). */
+export interface ShowOptions {
+  layers: Record<OutputLayer, boolean>;
+  behind: Behind;
+  screenColor?: string;
+}
+
+/** The audience screen: everything but the lower third, on black. */
+export const AUDIENCE_SHOW: ShowOptions = {
+  layers: { media: true, background: true, text: true, overlays: true, lowerThird: false, countdown: true },
+  behind: "black",
+};
+
+const showOnly = (layers: OutputLayer[], behind: Behind): ShowOptions => ({
+  layers: { media: false, background: false, text: false, overlays: false, lowerThird: false, countdown: false, ...Object.fromEntries(layers.map((l) => [l, true])) },
+  behind,
+});
+
 /**
- * The congregation view. With `keyColor`, it becomes a key output: text only, on a solid colour,
- * and Blackout hides the text instead of covering the screen (a black cover would punch a hole in a green key).
+ * A "show" output: the chosen layers, bottom to top media, the slide's background, its text, logos,
+ * the lower third and a countdown. Behind them black, the key colour or nothing (NDI). On anything
+ * but black, Blackout empties the picture instead of covering it (black would punch a hole in a key).
  */
-function audience(root: HTMLElement, keyColor?: string): Renderer {
-  // Layers, bottom to top: media, the slide's background, the slide's text, overlays, blackout.
-  const mediaEl = keyColor ? null : div("sc-media", root);
+function audience(root: HTMLElement, show: ShowOptions = AUDIENCE_SHOW): Renderer {
+  const L = show.layers;
+  const keyed = show.behind !== "black";
+  root.style.background =
+    show.behind === "key" ? `var(--sc-key, ${KEY_GREEN})` : show.behind === "transparent" ? "transparent" : (show.screenColor ?? "");
+  const mediaEl = L.media ? div("sc-media", root) : null;
   const bgEl = div("sc-bg", root);
-  if (keyColor) bgEl.style.background = keyColor;
   const slideEl = div("sc-slide", root);
+  if (!L.text) slideEl.style.display = "none";
+  // Objects under the main text, the main text, then the objects above it.
+  const under = div("sc-boxes", slideEl);
   const textBox = div("sc-text", slideEl);
   const inner = div("sc-text-inner", textBox);
   const extras = div("sc-boxes", slideEl);
   const footer = div("sc-footer", slideEl);
-  // Logo/bug overlays and a countdown badge on the audience screen; never on key outputs.
-  const overlays = keyColor ? null : div("sc-overlays", root);
+  const overlays = L.overlays ? div("sc-overlays", root) : null;
   let overlayKey = "";
-  const badge = keyColor ? null : div("sc-countdown", root);
+  const lt = L.lowerThird ? div("sc-lt", root) : null;
+  const ltMain = lt ? div("sc-lt-main", lt) : null;
+  const ltSub = lt ? div("sc-lt-sub", lt) : null;
+  const badge = L.countdown ? div("sc-countdown", root) : null;
   const blackout = div("sc-blackout", root);
+  // Kept for the code below, which predates layer choices: "no slide background on this output".
+  const keyColor = !L.background;
   let bgKey = "";
   let mediaKey = "";
+  let releaseCamera: (() => void) | null = null;
   let slideKey = "";
   let last: Frame | null = null;
   const bgClock = (): MediaClock | undefined => (last?.bgStart === undefined ? undefined : { start: last.bgStart, loop: true });
@@ -433,11 +434,19 @@ function audience(root: HTMLElement, keyColor?: string): Renderer {
       const mKey = f.media ? `${f.media.kind}:${f.media.path}` : "";
       if (mediaEl && mKey !== mediaKey) {
         mediaKey = mKey;
-        mountBackground(mediaEl, f.media ?? { kind: "transparent" }, { clock: mediaClock, fadeMs, kind });
+        // A camera that goes off is closed once the transition has finished with its picture.
+        const old = releaseCamera;
+        releaseCamera = null;
+        if (old) window.setTimeout(old, fadeMs + 100);
+        if (f.media?.kind === "camera") {
+          const cam = cameraVideo(f.media.path);
+          releaseCamera = cam.release;
+          swapLayer(mediaEl, cam.el, within(cam.ready, 4000), fadeMs, kind);
+        } else mountBackground(mediaEl, (f.media ?? { kind: "transparent" }) as Background, { clock: mediaClock, fadeMs, kind });
       }
       syncClocked();
       // A new slide transitions: a copy of the old text goes out while the new text comes in.
-      const sKey = JSON.stringify([f.text, f.footer, f.boxes, f.theme, f.textFrame, f.clearText]);
+      const sKey = JSON.stringify([f.text, f.footer, f.boxes, f.theme, f.textFrame, f.clearText, f.textBelow, f.textLook]);
       if (sKey !== slideKey) {
         slideEl.getAnimations?.().forEach((a) => a.cancel());
         if (slideKey && fadeMs > 0) {
@@ -452,31 +461,50 @@ function audience(root: HTMLElement, keyColor?: string): Renderer {
         }
         slideKey = sKey;
       }
-      const hideText = f.clearText || (!!keyColor && f.blackout);
+      const hideText = f.clearText || (keyed && f.blackout);
       applyTheme(inner, f.theme);
       textBox.style.alignItems = VALIGN[f.theme.valign ?? "middle"];
       inner.textContent = f.text;
       placeFrame(textBox, f.textFrame);
+      applyLook(textBox, f.textLook, "text");
       textBox.classList.toggle("hidden", hideText);
       textBox.classList.toggle("has-footer", !!f.footer && !f.textFrame);
 
+      under.replaceChildren();
       extras.replaceChildren();
-      extraRefs = (f.boxes ?? []).map((b) => {
-        const box = div("sc-text", extras);
+      const below = Math.max(0, f.textBelow ?? 0);
+      extraRefs = [];
+      (f.boxes ?? []).forEach((b, i) => {
+        const host = i < below ? under : extras;
+        if (b.kind !== "text") {
+          mountShape(host, b, convertFileSrc);
+          return;
+        }
+        const box = div("sc-text", host);
         placeFrame(box, b.frame);
+        applyLook(box, b, "text");
         box.style.alignItems = VALIGN[b.theme.valign ?? "middle"];
         const bi = div("sc-text-inner", box);
         applyTheme(bi, b.theme);
         bi.textContent = b.text;
-        return { box, inner: bi, size: b.theme.size };
+        extraRefs.push({ box, inner: bi, size: b.theme.size });
       });
+      under.classList.toggle("hidden", hideText);
       extras.classList.toggle("hidden", hideText);
       for (const r of extraRefs) fit(r.box, r.inner, r.size);
       applyTheme(footer, { ...f.theme, align: "center" });
       footer.textContent = f.footer;
       footer.classList.toggle("hidden", hideText || !f.footer);
       fit(textBox, inner, f.theme.size);
-      blackout.classList.toggle("on", f.blackout && !keyColor);
+      blackout.classList.toggle("on", f.blackout && !keyed);
+      // On a key or see-through output, Blackout empties the picture instead.
+      root.classList.toggle("sc-emptied", f.blackout && keyed);
+      if (lt && ltMain && ltSub) {
+        ltMain.textContent = f.lowerThird.text;
+        ltSub.textContent = f.lowerThird.sub;
+        ltSub.style.display = f.lowerThird.sub ? "" : "none";
+        lt.classList.toggle("on", f.lowerThird.visible && !!f.lowerThird.text);
+      }
       if (overlays) {
         const key = JSON.stringify(f.overlays ?? []);
         if (key !== overlayKey) {
@@ -498,6 +526,8 @@ function audience(root: HTMLElement, keyColor?: string): Renderer {
     destroy() {
       window.removeEventListener("resize", onResize);
       window.clearInterval(badgeInterval);
+      releaseCamera?.();
+      releaseCamera = null;
     },
   };
 }
@@ -567,36 +597,26 @@ function stage(root: HTMLElement, initial: StageLayout): Renderer {
   };
 }
 
-function stream(root: HTMLElement): Renderer {
-  const wrap = div("sc-stream", root);
-  const lt = div("sc-lt", wrap);
-  const main = div("sc-lt-main", lt);
-  const sub = div("sc-lt-sub", lt);
-  return {
-    update(f) {
-      main.textContent = f.lowerThird.text;
-      sub.textContent = f.lowerThird.sub;
-      sub.style.display = f.lowerThird.sub ? "" : "none";
-      lt.classList.toggle("on", f.lowerThird.visible && !!f.lowerThird.text);
-    },
-    destroy() {},
-  };
-}
-
-export function createRenderer(host: HTMLElement, role: Role, stageLayout: StageLayout = "lyrics-next"): Renderer {
+/**
+ * A renderer for `role`. A "show" output from the outputs list passes its own `show` (layers and
+ * what's behind); the old fixed roles map onto the same choices.
+ */
+export function createRenderer(host: HTMLElement, role: Role, stageLayout: StageLayout = "lyrics-next", show?: ShowOptions): Renderer {
   host.replaceChildren();
   host.classList.add("sc-root");
+  host.classList.remove("sc-emptied");
+  host.style.background = "";
   switch (role) {
     case "stage":
       return stage(host, stageLayout);
     case "stream":
-      return stream(host);
+      return audience(host, show ?? showOnly(["lowerThird"], "key"));
     case "key":
-      return audience(host, KEY_BLACK);
+      return audience(host, show ?? showOnly(["text"], "black"));
     case "chroma":
-      return audience(host, `var(--sc-key, ${KEY_GREEN})`);
+      return audience(host, show ?? showOnly(["text"], "key"));
     default:
-      return audience(host);
+      return audience(host, show ?? AUDIENCE_SHOW);
   }
 }
 
@@ -618,3 +638,14 @@ export const EMPTY_FRAME: Frame = {
   theme: DEFAULT_THEME,
 };
 
+/**
+ * Turns off the web page's own right-click menu (Reload, Inspect…), which has no place in an app.
+ * Text boxes keep theirs for Cut, Copy and Paste; Stagecast's own right-click menus are unaffected.
+ */
+export function noBrowserMenu(): void {
+  document.addEventListener("contextmenu", (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
+    e.preventDefault();
+  });
+}

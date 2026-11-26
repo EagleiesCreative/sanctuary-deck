@@ -18,8 +18,12 @@ export interface Slide {
   bg?: Background;
   /** Where the main text sits; missing = the standard margins. */
   frame?: BoxFrame;
-  /** Extra text boxes on this slide, each placed and styled on its own. */
+  /** Other objects on this slide (text boxes, shapes, pictures), bottom to top, each placed and styled on its own. */
   boxes?: TextBox[];
+  /** How many of `boxes` sit under the main text; missing = 0 (the main text is at the bottom). */
+  textBelow?: number;
+  /** Rotation, opacity, fill and the like for the main text's box. */
+  textLook?: ObjectLook;
   /** Text preset this slide follows (overrides the presentation's preset). */
   presetId?: string;
   /** Text style overrides for this slide only, layered over its preset. */
@@ -61,12 +65,48 @@ export interface BoxFrame {
 
 export const DEFAULT_FRAME: BoxFrame = { x: 6, y: 6, w: 88, h: 88 };
 
-/** An extra, freely placed text box. Its style is layered over the slide's. */
-export interface TextBox {
+/** What a slide object is. Older slides have no kind: their objects are text boxes. */
+export type ObjectKind = "text" | "rect" | "ellipse" | "image";
+
+/** How any slide object looks beyond its words. Lengths are % of the screen height. */
+export interface ObjectLook {
+  /** Degrees, clockwise. */
+  rotate?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  /** 0 to 1; missing = 1. */
+  opacity?: number;
+  /** Shapes: their colour. Text boxes and pictures: a panel behind them. */
+  fill?: string;
+  stroke?: { color: string; width: number };
+  /** Corner rounding (rectangles, text panels, pictures). */
+  radius?: number;
+  /** A soft shadow under the object. */
+  shadow?: boolean;
+  /** Kept on the slide but not shown. */
+  hidden?: boolean;
+}
+
+/** A freely placed object on a slide: a text box, a shape or a picture. Its text style is layered over the slide's. */
+export interface TextBox extends ObjectLook {
   id: string;
+  kind?: ObjectKind;
+  /** What the Objects list calls it; missing = a name from its kind or text. */
+  name?: string;
   text: string;
   frame: BoxFrame;
   style?: Partial<Theme>;
+  /** Pictures: the file. */
+  path?: string;
+}
+
+/** A slide object as the outputs get it: its text style already resolved. */
+export interface FrameObject extends ObjectLook {
+  kind: ObjectKind;
+  text: string;
+  frame: BoxFrame;
+  theme: Theme;
+  path?: string;
 }
 
 /** A named, reusable text style. Slides and presentations link to it by id, so editing it updates them all. */
@@ -117,10 +157,12 @@ export interface MediaClock {
   loop?: boolean;
 }
 
-/** What the media layer shows. */
+/** What the media layer shows. For a camera or capture card, `path` is its device id. */
 export interface MediaView extends MediaClock {
-  kind: "image" | "video";
+  kind: "image" | "video" | "camera";
   path: string;
+  /** Cameras: the device's name. */
+  label?: string;
 }
 
 /** A playlist entry is either a presentation (songId) or a coloured section header. */
@@ -281,8 +323,12 @@ export interface Frame {
   theme: Theme;
   /** Position of the main text; missing = standard margins. */
   textFrame?: BoxFrame;
-  /** Extra text boxes, already resolved to their own style. */
-  boxes?: { text: string; frame: BoxFrame; theme: Theme }[];
+  /** The slide's other objects, bottom to top, their text style already resolved. */
+  boxes?: FrameObject[];
+  /** How many of `boxes` sit under the main text. */
+  textBelow?: number;
+  /** Rotation, opacity, fill and the like for the main text's box. */
+  textLook?: ObjectLook;
 }
 
 /** What the stage display shows; picked in Preferences ▸ Displays and used by every stage output. */
@@ -310,6 +356,8 @@ export interface OutputInfo {
   label: string;
   monitor_index: number;
   role: Role;
+  /** The outputs-list entry the window shows (see shared/outputs.ts). */
+  out?: string | null;
 }
 
 /**

@@ -41,7 +41,7 @@ export const ui = {
   message: "",
   outputs: [] as OutputInfo[],
   librarySel: "",
-  mediaFilter: "all" as "all" | "image" | "video" | "audio",
+  mediaFilter: "all" as "all" | "image" | "video" | "audio" | "live",
   renaming: -1, // playlist index of the section being renamed in place
   editMode: false,
 };

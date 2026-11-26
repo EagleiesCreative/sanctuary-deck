@@ -2,6 +2,7 @@ import { icon } from "../shared/icons";
 import { firstLine } from "../shared/remote";
 import { mediaCueAt } from "../shared/store";
 import { VALIGN } from "../shared/render";
+import { CQW, kindOf, lookCss, shapeHtml } from "../shared/objects";
 import { type Song, type Background, type Theme, DEFAULT_THEME, type BoxFrame, type OutputInfo } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { buildFrame } from "./frame";
@@ -67,6 +68,8 @@ function kindIcon(song: Song | undefined): string {
 export function renderPlaylist(): void {
   const f = ui.plFilter.trim().toLowerCase();
   const host = $("playlist");
+  const n = lib.playlist.filter((p) => !p.header).length;
+  $("pl-count").textContent = n ? `${n} item${n === 1 ? "" : "s"}` : "No items";
   if (!lib.playlist.length) {
     host.innerHTML = `<li class="empty">Your playlist is empty.<br>Double-click a song below to add it.</li>`;
     return;
@@ -187,18 +190,24 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
   const theme = themeFor(song, sl);
   const pos = (fr: BoxFrame | undefined, fallback = ""): string =>
     fr ? `inset:auto;left:${fr.x}%;top:${fr.y}%;width:${fr.w}%;height:${fr.h}%` : fallback;
-  const extras = (sl.boxes ?? [])
-    .map((b) => {
-      const bt = { ...theme, ...(b.style ?? {}) };
-      return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]}"><div class="t" style="${textStyle(bt)}">${esc(b.text)}</div></div>`;
-    })
-    .join("");
+  // Objects in stacking order: those under the main text, then those over it.
+  // Pictures on playlist slides can be dragged to a new place (slide-pictures.ts).
+  const objHtml = (sl.boxes ?? []).map((b, k) => {
+    const movable = opts.item !== undefined && kindOf(b) === "image" ? `data-box="${k}" title="Drag to move this picture"` : "";
+    if (kindOf(b) !== "text") return shapeHtml(b, (p) => convertFileSrc(localPath(p)), movable);
+    const bt = { ...theme, ...(b.style ?? {}) };
+    return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]};${lookCss(b, "text", CQW)}"><div class="t" style="${textStyle(bt)}">${esc(b.text)}</div></div>`;
+  });
+  const below = Math.max(0, sl.textBelow ?? 0);
+  const underText = objHtml.slice(0, below).join("");
+  const extras = objHtml.slice(below).join("");
   return `<div ${attrs} aria-label="Slide ${i + 1}: ${esc(sl.label)}" style="--tag:${tagColor(sl.label, song.kind)}">
     <div class="thumb" style="${thumbStyle(sl.bg ?? song.bg)}">
       ${cueBg}
       ${thumbVideo(sl.bg ?? song.bg)}
       ${mediaMark}${cueTag}
-      <div class="tb" style="${pos(sl.frame, sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
+      ${underText}
+      <div class="tb" style="${pos(sl.frame, sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]};${lookCss(sl.textLook, "text", CQW)}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
       ${extras}
       ${sl.footer ? `<div class="ref">${esc(sl.footer)}</div>` : ""}
     </div>
@@ -255,28 +264,20 @@ function keepVideos(host: HTMLElement, render: () => void): void {
   });
 }
 
-function renderOutputDots(): void {
-  for (const role of ["audience", "stage", "stream", "key", "chroma"] as const) {
-    $(`st-${role}`).classList.toggle("on", ui.outputs.some((o) => o.role === role));
-  }
-  // The toolbar's Audience and Stage buttons are on/off toggles (src/operator/output-toggle.ts).
-  for (const role of ["audience", "stage"] as const) {
-    const on = ui.outputs.some((o) => o.role === role);
-    $(`out-${role}`).classList.toggle("on", on);
-    $(`out-${role}`).setAttribute("aria-pressed", String(on));
-  }
-}
-
 export async function refreshOutputs(): Promise<void> {
   try {
     ui.outputs = await invoke<OutputInfo[]>("list_outputs");
   } catch (err) {
     console.error("could not query displays", err);
   }
-  renderOutputDots();
 }
 
-export const openPrefs = (tab: "general" | "displays" | "audio" | "library" | "remote"): void => void invoke("open_prefs", { tab });
+export type PrefsTab = "general" | "displays" | "inputs" | "streaming" | "audio" | "library" | "remote";
+/** Opens Preferences on a pane; "pane:setup" also walks the user through what that pane still needs (prefs.ts showPane). */
+/** Opens the Layout window: what each screen shows. */
+export const openLayout = (): void => void invoke("open_layout").catch((err: unknown) => console.error("open layout", err));
+export const openPrefs = (tab: PrefsTab | `${PrefsTab}:setup`): void =>
+  void invoke("open_prefs", { tab }).catch((err: unknown) => console.error("open preferences", err));
 
 /** Selects a playlist item and brings its slides into view. */
 export function selectItem(i: number, scroll = true): void {

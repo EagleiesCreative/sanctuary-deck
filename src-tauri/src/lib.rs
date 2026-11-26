@@ -4,6 +4,7 @@ mod remote;
 mod shared;
 mod slides;
 mod storage;
+mod stream;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -43,7 +44,7 @@ fn with_shared<T>(
 }
 // Role names must not contain '-': output labels are split on it (see `parse_output_label`).
 const ROLES: [&str; 5] = ["audience", "stage", "stream", "key", "chroma"];
-const PREFS_TABS: [&str; 5] = ["general", "displays", "audio", "library", "remote"];
+const PREFS_TABS: [&str; 7] = ["general", "displays", "inputs", "streaming", "audio", "library", "remote"];
 static FONTS: OnceLock<Vec<String>> = OnceLock::new();
 
 #[derive(Serialize)]
@@ -63,6 +64,8 @@ struct OutputInfo {
     label: String,
     monitor_index: usize,
     role: String,
+    /// The outputs-list entry this window shows (missing for windows opened the old way).
+    out: Option<String>,
 }
 
 /// Paints the Windows 11 title bar to match the app (the OS accent colour clashes with the dark UI).
@@ -85,9 +88,9 @@ fn style_titlebar(win: &tauri::WebviewWindow) {
     const DWMWA_TEXT_COLOR: u32 = 36;
 
     // COLORREF is 0x00BBGGRR.
-    let caption: u32 = 0x001a_1717; // #17171a
-    let border: u32 = 0x0030_2a2a; // #2a2a30
-    let text: u32 = 0x00f0_eded; // #ededf0
+    let caption: u32 = 0x001d_1a18; // #181a1d
+    let border: u32 = 0x002f_2a26; // #262a2f
+    let text: u32 = 0x00f9_f5f1; // #f1f5f9
 
     if let Ok(hwnd) = win.hwnd() {
         let hwnd = hwnd.0 as *mut c_void;
@@ -112,15 +115,26 @@ fn style_titlebar(win: &tauri::WebviewWindow) {
 #[cfg(not(windows))]
 fn style_titlebar(_win: &tauri::WebviewWindow) {}
 
-/// Output window labels look like `output-<monitor>-<role>-<n>`.
-fn parse_output_label(label: &str) -> Option<(usize, String)> {
-    let mut parts = label.split('-');
+/// Output window labels look like `output-<monitor>-<role>-<n>`, then `-<output id>` when opened
+/// from the outputs list (the id may itself contain dashes).
+fn parse_output_label(label: &str) -> Option<(usize, String, Option<String>)> {
+    let mut parts = label.splitn(5, '-');
     if parts.next()? != "output" {
         return None;
     }
     let monitor = parts.next()?.parse().ok()?;
     let role = parts.next()?.to_string();
-    Some((monitor, role))
+    let _n = parts.next()?;
+    let out = parts.next().filter(|s| !s.is_empty()).map(str::to_string);
+    Some((monitor, role, out))
+}
+
+/// Output ids go into window labels and URLs: letters, digits and dashes only.
+fn clean_output_id(id: &str) -> Option<String> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    ok.then(|| id.to_string())
 }
 
 #[tauri::command]
@@ -154,10 +168,11 @@ fn list_outputs(app: AppHandle) -> Vec<OutputInfo> {
     app.webview_windows()
         .keys()
         .filter_map(|label| {
-            parse_output_label(label).map(|(monitor_index, role)| OutputInfo {
+            parse_output_label(label).map(|(monitor_index, role, out)| OutputInfo {
                 label: label.clone(),
                 monitor_index,
                 role,
+                out,
             })
         })
         .collect()
@@ -165,7 +180,7 @@ fn list_outputs(app: AppHandle) -> Vec<OutputInfo> {
 
 fn close_monitor_windows(app: &AppHandle, monitor_index: usize) {
     for (label, win) in app.webview_windows() {
-        if let Some((idx, _)) = parse_output_label(&label)
+        if let Some((idx, _, _)) = parse_output_label(&label)
             && idx == monitor_index
         {
             let _ = win.destroy();
@@ -181,23 +196,37 @@ async fn open_output(
     monitor_index: usize,
     role: String,
     fullscreen: bool,
+    out: Option<String>,
 ) -> Result<(), String> {
     if !ROLES.contains(&role.as_str()) {
         return Err(format!("unknown output role: {role}"));
     }
+    let out = match out {
+        Some(id) => Some(clean_output_id(&id).ok_or("bad output id")?),
+        None => None,
+    };
     let monitors = app.available_monitors().map_err(|e| e.to_string())?;
     let monitor = monitors.get(monitor_index).ok_or("monitor not found")?;
 
     close_monitor_windows(&app, monitor_index);
 
     let n = OUTPUT_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let label = format!("output-{monitor_index}-{role}-{n}");
-    let url = WebviewUrl::App(format!("output.html?role={role}").into());
+    let (label, url) = match &out {
+        Some(id) => (
+            format!("output-{monitor_index}-{role}-{n}-{id}"),
+            format!("output.html?role={role}&out={id}"),
+        ),
+        None => (
+            format!("output-{monitor_index}-{role}-{n}"),
+            format!("output.html?role={role}"),
+        ),
+    };
+    let url = WebviewUrl::App(url.into());
     let pos = monitor.position();
     let size = monitor.size();
 
     let win = WebviewWindowBuilder::new(&app, &label, url)
-        .title(format!("Stagecast output ({role})"))
+        .title(format!("Sanctuary Deck Output ({role})"))
         .decorations(!fullscreen)
         .skip_taskbar(fullscreen)
         .inner_size(960.0, 540.0)
@@ -223,6 +252,18 @@ async fn open_output(
 #[tauri::command]
 async fn close_output(app: AppHandle, monitor_index: usize) {
     close_monitor_windows(&app, monitor_index);
+}
+
+/// Closes the window showing one entry of the outputs list.
+#[tauri::command]
+async fn close_output_id(app: AppHandle, out: String) {
+    for (label, win) in app.webview_windows() {
+        if let Some((_, _, Some(id))) = parse_output_label(&label)
+            && id == out
+        {
+            let _ = win.destroy();
+        }
+    }
 }
 
 #[tauri::command]
@@ -266,7 +307,9 @@ async fn list_fonts() -> Result<Vec<String>, String> {
 /// Opens the single Preferences window, or brings it forward on the requested tab if it already exists.
 #[tauri::command]
 async fn open_prefs(app: AppHandle, tab: String) -> Result<(), String> {
-    if !PREFS_TABS.contains(&tab.as_str()) {
+    // "streaming:setup" opens the pane with its setup guide (prefs.ts showPane).
+    let pane = tab.split(':').next().unwrap_or_default();
+    if !PREFS_TABS.contains(&pane) {
         return Err(format!("unknown preferences tab: {tab}"));
     }
     // No `.await` below, so holding a std mutex here is fine. A poisoned lock only
@@ -280,9 +323,29 @@ async fn open_prefs(app: AppHandle, tab: String) -> Result<(), String> {
     }
     let url = WebviewUrl::App(format!("prefs.html?tab={tab}").into());
     let win = WebviewWindowBuilder::new(&app, "prefs", url)
-        .title("Preferences")
-        .inner_size(700.0, 500.0)
-        .min_inner_size(600.0, 420.0)
+        .title("Sanctuary Deck — Preferences")
+        .inner_size(880.0, 600.0)
+        .min_inner_size(760.0, 480.0)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    style_titlebar(&win);
+    Ok(())
+}
+
+/// Opens the Layout window (what each screen shows), or brings it forward if it's already open.
+#[tauri::command]
+async fn open_layout(app: AppHandle) -> Result<(), String> {
+    let _guard = PREFS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(win) = app.get_webview_window("layout") {
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let win = WebviewWindowBuilder::new(&app, "layout", WebviewUrl::App("layout.html".into()))
+        .title("Sanctuary Deck — Layout")
+        .inner_size(640.0, 440.0)
+        .min_inner_size(520.0, 340.0)
         .center()
         .build()
         .map_err(|e| e.to_string())?;
@@ -482,6 +545,17 @@ async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, String> {
 }
 
 #[tauri::command]
+async fn audio_set_output(delay_ms: u32, volume: f32) -> Result<(), String> {
+    audio::set_output(delay_ms, volume);
+    Ok(())
+}
+
+#[tauri::command]
+async fn audio_test_tone() -> Result<(), String> {
+    audio::test_tone()
+}
+
+#[tauri::command]
 async fn audio_status() -> Result<audio::Status, String> {
     blocking(audio::status).await
 }
@@ -492,10 +566,17 @@ async fn ndi_status() -> Result<ndi::Status, String> {
     blocking(|| Ok(ndi::status())).await
 }
 
+#[derive(serde::Deserialize)]
+struct NdiSourceSpec {
+    id: String,
+    name: String,
+}
+
+/// Runs exactly these NDI senders (one per NDI output that is on); an empty list stops NDI.
 #[tauri::command]
-async fn ndi_start() -> Result<ndi::Status, String> {
-    blocking(|| {
-        ndi::start()?;
+async fn ndi_set_sources(sources: Vec<NdiSourceSpec>) -> Result<ndi::Status, String> {
+    blocking(move || {
+        ndi::set_sources(sources.into_iter().map(|s| (s.id, s.name)).collect())?;
         Ok(ndi::status())
     })
     .await
@@ -510,7 +591,7 @@ async fn ndi_stop() -> Result<(), String> {
     .await
 }
 
-/// One RGBA picture for an NDI source, as raw bytes with `x-source` (`lyrics` | `lower`),
+/// One RGBA picture for an NDI output, as raw bytes with `x-source` (the output id),
 /// `x-width` and `x-height` headers.
 #[tauri::command]
 async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
@@ -535,6 +616,47 @@ async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
         dim("x-height")?,
         bytes.clone(),
     )
+}
+
+/// One RGBA picture for the live stream, as raw bytes with `x-width` and `x-height` headers.
+#[tauri::command]
+async fn stream_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw bytes".into());
+    };
+    let dim = |key: &str| -> Result<u32, String> {
+        request
+            .headers()
+            .get(key)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    stream::set_frame(dim("x-width")?, dim("x-height")?, bytes.clone())
+}
+
+/// Starts the live stream (Preferences ▸ Streaming has the settings). Blocking work runs off the UI thread.
+#[tauri::command]
+async fn stream_start(args: stream::StreamArgs) -> Result<stream::StreamStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || stream::start(args))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn stream_stop() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(stream::stop).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn stream_status(ffmpeg_path: Option<String>) -> stream::StreamStatus {
+    stream::status(ffmpeg_path.as_deref())
+}
+
+/// Audio inputs, for the live stream's sound (Preferences ▸ Streaming).
+#[tauri::command]
+async fn audio_inputs() -> Result<Vec<audio::DeviceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(audio::input_devices).await.map_err(|e| e.to_string())?
 }
 
 /// Saves raw bytes (a pasted or extracted image) into the app's media folder and returns the path.
@@ -801,10 +923,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     let display = SubmenuBuilder::new(app, "Display")
         .item(&item("displays", "Displays…", Some("CmdOrCtrl+Shift+D"))?)
+        .item(&item("layout", "Layout…", Some("CmdOrCtrl+Shift+L"))?)
         .item(&item("close_outputs", "Close All Outputs", None)?)
         .separator()
         .item(&item("remote", "Phone Remote…", None)?)
-        .item(&item("audio_prefs", "Audio Output…", None)?)
+        .item(&item("audio_prefs", "Audio…", None)?)
         .build()?;
 
     let window = SubmenuBuilder::new(app, "Window")
@@ -824,7 +947,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
     let mut menu = MenuBuilder::new(app);
     if mac {
-        let app_menu = SubmenuBuilder::new(app, "Stagecast")
+        let app_menu = SubmenuBuilder::new(app, "Sanctuary Deck")
             .about(None)
             .separator()
             .item(&prefs)
@@ -891,13 +1014,20 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            stream_frame,
+            stream_start,
+            stream_stop,
+            stream_status,
+            audio_inputs,
             pptx_slide_images,
             list_monitors,
             list_outputs,
             open_output,
             close_output,
+            close_output_id,
             close_all_outputs,
             open_prefs,
+            open_layout,
             list_fonts,
             save_media,
             load_library,
@@ -910,7 +1040,7 @@ pub fn run() {
             remote_status,
             remote_publish,
             ndi_status,
-            ndi_start,
+            ndi_set_sources,
             ndi_stop,
             ndi_frame,
             audio_devices,
@@ -925,10 +1055,12 @@ pub fn run() {
             paths_exist,
             media_index,
             media_copy_in,
+            audio_set_output,
+            audio_test_tone,
             audio_status
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Stagecast");
+        .expect("error while running Sanctuary Deck");
 }
 
 #[cfg(test)]
@@ -948,8 +1080,28 @@ mod tests {
     fn parses_valid_label() {
         assert_eq!(
             parse_output_label("output-2-stage-7"),
-            Some((2, "stage".to_string()))
+            Some((2, "stage".to_string(), None))
         );
+    }
+
+    #[test]
+    fn parses_output_id_with_dashes() {
+        assert_eq!(
+            parse_output_label("output-1-audience-3-6f1c2a9e-0b7d-4c1e-9a3f-1234567890ab"),
+            Some((
+                1,
+                "audience".to_string(),
+                Some("6f1c2a9e-0b7d-4c1e-9a3f-1234567890ab".to_string())
+            ))
+        );
+    }
+
+    #[test]
+    fn output_ids_are_checked() {
+        assert!(super::clean_output_id("6f1c2a9e-0b7d").is_some());
+        assert!(super::clean_output_id("../x").is_none());
+        assert!(super::clean_output_id("a&b=c").is_none());
+        assert!(super::clean_output_id("").is_none());
     }
 
     #[test]

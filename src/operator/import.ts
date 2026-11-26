@@ -10,7 +10,7 @@ import { mediaFolder, mediaFolderHeader } from "./media-folder";
 
 export function reportError(what: string, err: unknown): void {
   console.error(what, err);
-  void alertBox(`${what}\n\n${err instanceof Error ? err.message : String(err)}`, { title: "Stagecast", kind: "error" });
+  void alertBox(`${what}\n\n${err instanceof Error ? err.message : String(err)}`, { title: "Sanctuary Deck", kind: "error" });
 }
 
 export async function readBytes(path: string): Promise<ArrayBuffer> {

@@ -68,9 +68,7 @@ export function renderFormat(): void {
   const sl = curSlide();
   const isMain = ed.selBox === MAIN;
   const t = targetTheme();
-  $("box-label").textContent = isMain ? "Slide Text" : "Text Box";
-  $("bx-reset").hidden = !isMain || !sl?.frame;
-  $("bx-del").hidden = isMain;
+  // The object's name, Reset position and Delete live in the Shape tab (objects.ts).
   $("ed-scope").hidden = !isMain;
   setPressed("#editor-view [data-scope]", (b) => b.dataset.scope === ed.scope);
   const many = scopeSlides().length;

@@ -3,7 +3,7 @@
 // The layout copies render.css and render.ts so NDI looks like the Audience/Key windows:
 // sizes are % of the frame height (like `cqh`), boxes are % of the frame, and text shrinks to fit.
 import { cssFont } from "./render";
-import type { Background, BoxFrame, Frame, OverlayPosition, OverlayView, Theme } from "./types";
+import type { Background, BoxFrame, Frame, FrameObject, ObjectKind, ObjectLook, OverlayPosition, OverlayView, Theme } from "./types";
 
 export interface Rect {
   x: number;
@@ -142,6 +142,13 @@ export function drawBackground(ctx: CanvasRenderingContext2D, bg: Background, w:
   }
 }
 
+/** A picture or video frame filling the canvas like CSS `object-fit: cover`. */
+export function drawCover(ctx: CanvasRenderingContext2D, src: CanvasImageSource, iw: number, ih: number, w: number, h: number): void {
+  if (!iw || !ih) return;
+  const r = coverRect(iw, ih, w, h);
+  ctx.drawImage(src, r.x, r.y, r.w, r.h);
+}
+
 /** The canvas font string for a theme at a pixel size (normal text is 400, bold 700, as `applyTheme` sets). */
 function fontFor(theme: Theme, px: number): string {
   return `${theme.italic ? "italic " : ""}${theme.bold ? 700 : 400} ${px}px ${cssFont(theme.font)}`;
@@ -208,7 +215,7 @@ function drawBlock(ctx: CanvasRenderingContext2D, text: string, theme: Theme, re
 
 /** Every font a frame's lyrics use, as canvas font strings, so they can be loaded before drawing. */
 export function lyricsFonts(f: Frame, h: number): string[] {
-  const themes = [f.theme, ...(f.boxes ?? []).map((b) => b.theme)];
+  const themes = [f.theme, ...(f.boxes ?? []).filter((b) => b.kind === "text").map((b) => b.theme)];
   return [...new Set(themes.map((t) => fontFor(t, Math.round((t.size / 100) * h))))];
 }
 
@@ -231,13 +238,83 @@ export function drawLyrics(
   drawOverlays(ctx, f.overlays ?? [], w, h, overlayImages);
 }
 
-/** The slide text, extra boxes and footer. */
-function drawText(ctx: CanvasRenderingContext2D, f: Frame, w: number, h: number): void {
+/**
+ * Applies an object's rotation, flips, opacity and shadow around the middle of `rect`, then calls
+ * `body`. Fill and stroke go on a (rounded) rectangle or ellipse the size of the object.
+ */
+function withLook(ctx: CanvasRenderingContext2D, look: ObjectLook | undefined, kind: ObjectKind, rect: Rect, frameH: number, body: () => void): void {
+  const l = look ?? {};
+  if (l.hidden) return;
   ctx.save();
-  if (f.text) drawBlock(ctx, f.text, f.theme, boxRect(f.textFrame, !!f.footer && !f.textFrame, w, h), h);
-  for (const b of f.boxes ?? []) {
-    if (b.text) drawBlock(ctx, b.text, b.theme, boxRect(b.frame, false, w, h), h);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
+  ctx.translate(cx, cy);
+  if (l.rotate) ctx.rotate((l.rotate * Math.PI) / 180);
+  if (l.flipH || l.flipV) ctx.scale(l.flipH ? -1 : 1, l.flipV ? -1 : 1);
+  ctx.translate(-cx, -cy);
+  if (l.opacity !== undefined && l.opacity < 1) ctx.globalAlpha *= Math.max(0, l.opacity);
+  const u = frameH / 100;
+  const path = new Path2D();
+  if (kind === "ellipse") path.ellipse(cx, cy, rect.w / 2, rect.h / 2, 0, 0, Math.PI * 2);
+  else path.roundRect(rect.x, rect.y, rect.w, rect.h, Math.min((l.radius ?? 0) * u, rect.w / 2, rect.h / 2));
+  const fill = l.fill ?? (kind === "rect" || kind === "ellipse" ? "#ffffff" : "");
+  if (l.shadow) {
+    ctx.shadowColor = "rgba(0,0,0,0.7)";
+    ctx.shadowBlur = 1.4 * u;
+    ctx.shadowOffsetY = 0.6 * u;
   }
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill(path);
+    ctx.shadowColor = "transparent";
+  }
+  ctx.save();
+  if (kind === "image" || (l.radius ?? 0) > 0) ctx.clip(path);
+  body();
+  ctx.restore();
+  ctx.shadowColor = "transparent";
+  if (l.stroke && l.stroke.width > 0) {
+    // Drawn inside the edge, like the outputs' inset outline.
+    ctx.save();
+    ctx.clip(path);
+    ctx.lineWidth = l.stroke.width * u * 2;
+    ctx.strokeStyle = l.stroke.color;
+    ctx.stroke(path);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** One slide object: a text box, a shape or a picture. */
+function drawObject(ctx: CanvasRenderingContext2D, o: FrameObject, w: number, h: number, images: Map<string, HTMLImageElement | null>): void {
+  const rect = boxRect(o.frame, false, w, h);
+  withLook(ctx, o, o.kind, rect, h, () => {
+    if (o.kind === "text") {
+      if (o.text) drawBlock(ctx, o.text, o.theme, rect, h);
+    } else if (o.kind === "image" && o.path) {
+      const img = images.get(o.path);
+      if (img?.naturalWidth) {
+        const c = coverRect(img.naturalWidth, img.naturalHeight, rect.w, rect.h);
+        ctx.drawImage(img, rect.x + c.x, rect.y + c.y, c.w, c.h);
+      }
+    }
+  });
+}
+
+/** Every picture a frame's slide objects show, so they can be loaded before drawing. */
+export const objectImages = (f: Frame): string[] => [...new Set((f.boxes ?? []).filter((b) => b.kind === "image" && b.path).map((b) => b.path!))];
+
+/** The slide's objects and text, bottom to top, then the footer. */
+export function drawText(ctx: CanvasRenderingContext2D, f: Frame, w: number, h: number, images: Map<string, HTMLImageElement | null> = new Map()): void {
+  ctx.save();
+  const objs = f.boxes ?? [];
+  const below = Math.max(0, f.textBelow ?? 0);
+  objs.slice(0, below).forEach((o) => drawObject(ctx, o, w, h, images));
+  const main = boxRect(f.textFrame, !!f.footer && !f.textFrame, w, h);
+  withLook(ctx, f.textLook, "text", main, h, () => {
+    if (f.text) drawBlock(ctx, f.text, f.theme, main, h);
+  });
+  objs.slice(below).forEach((o) => drawObject(ctx, o, w, h, images));
   if (f.footer) {
     const theme: Theme = { ...f.theme, align: "center" };
     const px = (FOOTER_SIZE / 100) * h;
@@ -258,6 +335,11 @@ const LT_FONT = `"Segoe UI", Arial, sans-serif`;
 /** The Stream output's lower third on a transparent background (box at bottom left). */
 export function drawLowerThird(ctx: CanvasRenderingContext2D, f: Frame, w: number, h: number): void {
   ctx.clearRect(0, 0, w, h);
+  drawLowerThirdOver(ctx, f, w, h);
+}
+
+/** The lower third drawn over whatever is already on the canvas. */
+export function drawLowerThirdOver(ctx: CanvasRenderingContext2D, f: Frame, w: number, h: number): void {
   const lt = f.lowerThird;
   if (!lt.visible || !lt.text) return;
   const u = h / 100; // 1cqh

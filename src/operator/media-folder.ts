@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { baseName, plural, toast } from "./dom";
 import { lib, persist } from "./state";
+import { openPrefs } from "./show-view";
 
 const FOLDER_KEY = "stagecast.media.folder";
 
@@ -93,7 +94,8 @@ function usedPaths(): string[] {
 export async function gatherMedia(): Promise<void> {
   const folder = mediaFolder();
   if (!folder) {
-    toast("Choose a media folder first (Preferences ▸ Library)");
+    // Walk them to choosing one instead of just saying it's missing.
+    openPrefs("library:setup");
     return;
   }
   const all = usedPaths();

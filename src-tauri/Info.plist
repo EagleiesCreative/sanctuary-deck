@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Shown when the app first asks for cameras and capture cards. -->
+  <key>NSCameraUsageDescription</key>
+  <string>Shows a camera or capture card live behind the slides, on the screens and NDI.</string>
+  <!-- Shown when the app first listens to an audio input (the stream's sound, input meters). -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Sends the sound desk's feed or a microphone with the live stream, and shows input levels.</string>
+</dict>
+</plist>

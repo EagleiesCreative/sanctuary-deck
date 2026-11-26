@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Stagecast",
+  "productName": "Sanctuary Deck",
   "version": "0.1.0",
   "identifier": "com.eagleies.stagecast",
   "build": {
@@ -14,11 +14,11 @@
     "windows": [
       {
         "label": "main",
-        "title": "Stagecast",
+        "title": "Sanctuary Deck",
         "theme": "Dark",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 20, "y": 20 },
+        "trafficLightPosition": { "x": 20, "y": 27 },
         "width": 1440,
         "height": 900,
         "minWidth": 1100,

@@ -1,20 +1,71 @@
 import { uid } from "../shared/store";
-import { type MediaItem, type Song } from "../shared/types";
+import { type Song } from "../shared/types";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { lib, ui, persist, songOf, itemSong, live, liveOnShown, localPath } from "./state";
+import { lib, ui, persist, itemSong, live, liveOnShown, localPath } from "./state";
 import { mediaCueAt } from "../shared/store";
-import { renderStack } from "./show-view";
+import { openPrefs, renderStack } from "./show-view";
 import { $, esc, SVG, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, extOf, baseName, toast, plural, delegate } from "./dom";
 import { icon } from "../shared/icons";
 import { previewAudio } from "./audio";
-import { addToPlaylist } from "./playlist";
-import { showMedia } from "./media-layer";
+import { dropPicture } from "./slide-pictures";
+import { mediaLayer, showCamera, showMedia } from "./media-layer";
+import { cameraVideo, camerasSupported, listCameras, type CameraInfo } from "../shared/camera";
+import { deviceFor, INPUTS_EVENT, INPUTS_STORAGE, loadInputs, type VideoInput } from "../shared/inputs";
+import { listen } from "@tauri-apps/api/event";
 import { intoMediaFolder } from "./media-folder";
 
 // ---------------------------------------------------------------- library: media
 
+// ---- live inputs: cameras and capture cards
+
+/** Closes the live thumbnails of the Live category (each one holds its device open). */
+let releaseThumbs: (() => void)[] = [];
+export function closeLiveThumbs(): void {
+  releaseThumbs.forEach((r) => r());
+  releaseThumbs = [];
+}
+
+/**
+ * Video Inputs: one tile per input named in Preferences ▸ Inputs, with a moving thumbnail while its
+ * device is plugged in, then a tile to add another. Clicking an input shows it on the media layer.
+ */
+async function renderLive(host: HTMLElement): Promise<void> {
+  const inputs = loadInputs();
+  // The tiles show at once; their devices (and the camera prompt, the first time) follow.
+  drawLiveTiles(host, inputs, null);
+  if (!inputs.length || !camerasSupported()) return;
+  const cams = await listCameras();
+  if (ui.mediaFilter !== "live" || $("media-grid").hidden) return;
+  drawLiveTiles(host, inputs, cams);
+}
+
+/** `cams` null = still looking for the devices. */
+function drawLiveTiles(host: HTMLElement, inputs: VideoInput[], cams: CameraInfo[] | null): void {
+  const onAir = mediaLayer.view?.kind === "camera" ? mediaLayer.view.path : "";
+  const tiles = inputs.map((inp) => {
+    const dev = cams ? deviceFor(inp, cams) : undefined;
+    const state = dev ? "" : !inp.deviceId && !inp.deviceLabel ? "No device chosen" : cams ? "Not connected" : "Looking…";
+    return `<div class="media-tile live-tile${dev && dev.deviceId === onAir ? " on-air" : ""}${dev ? "" : " off"}" data-act="cam" data-cam="${esc(dev?.deviceId ?? "")}" data-label="${esc(inp.name)}" tabindex="0" role="button" aria-label="Show ${esc(inp.name)}" title="${dev ? "Click to show live behind the slides (media layer)" : `${state}: choose its device in Preferences ▸ Inputs`}">
+        <div class="pic live-pic">${state ? `<span class="live-state">${state}</span>` : ""}</div>
+        <div class="cap">${esc(inp.name)}</div>
+      </div>`;
+  });
+  tiles.push(`<div class="media-tile add-tile" data-act="add-input" tabindex="0" role="button" aria-label="Add a video input" title="Set up a camera or capture card">
+      <div class="pic add-pic">${SVG.plus}</div>
+      <div class="cap">Add Video Input</div>
+    </div>`);
+  host.innerHTML = tiles.join("");
+  closeLiveThumbs();
+  host.querySelectorAll<HTMLElement>(".live-tile:not(.off)").forEach((tile) => {
+    const cam = cameraVideo(tile.dataset.cam!);
+    tile.querySelector(".pic")!.append(cam.el);
+    releaseThumbs.push(cam.release);
+  });
+}
+
 export function renderMedia(): void {
+  closeLiveThumbs();
   const count = (k: typeof ui.mediaFilter) => (k === "all" ? lib.media.length : lib.media.filter((m) => m.kind === k).length);
   $("count-media").textContent = lib.media.length ? String(lib.media.length) : "";
   $("media-cats").innerHTML = (
@@ -23,12 +74,17 @@ export function renderMedia(): void {
       ["image", "Images"],
       ["video", "Videos"],
       ["audio", "Audio"],
+      ["live", "Video Inputs"],
     ] as const
   )
-    .map(([k, label]) => `<button data-act="cat" data-cat="${k}" aria-selected="${ui.mediaFilter === k}">${label} ${count(k)}</button>`)
+    .map(([k, label]) => `<button data-act="cat" data-cat="${k}" aria-selected="${ui.mediaFilter === k}">${label}${k === "live" ? "" : ` ${count(k)}`}</button>`)
     .join("");
 
   const host = $("media-grid");
+  if (ui.mediaFilter === "live") {
+    void renderLive(host);
+    return;
+  }
   const items = lib.media.filter((m) => ui.mediaFilter === "all" || m.kind === ui.mediaFilter);
   if (!items.length) {
     host.innerHTML = `<div class="empty" style="grid-column:1/-1">${
@@ -46,12 +102,16 @@ export function renderMedia(): void {
             ? `<div class="pic audio-pic">${icon("music", 22)}</div>`
             : `<div class="pic"><video src="${url}#t=0.1" preload="metadata" muted></video></div>`;
       const action = m.kind === "audio" ? "Play" : "Show";
-      const hint = m.kind === "audio" ? "Click to play (as slide audio)" : "Click to show behind the slides (media layer), or drag onto a slide";
+      const hint =
+        m.kind === "audio"
+          ? "Click to listen, or drag onto a slide to play it with that slide"
+          : m.kind === "image"
+            ? "Click to show behind the slides, or drag into a slide"
+            : "Click to show behind the slides, or drag onto a slide to play it behind that slide";
       return `<div class="media-tile" data-act="show" data-id="${esc(m.id)}" tabindex="0" role="button" aria-label="${action} ${esc(m.name)}" title="${hint}">
         ${pic}
         <div class="cap">${esc(m.name)}</div>
         <div class="tools">
-          <button data-act="media-add" data-id="${esc(m.id)}" title="Add to playlist" aria-label="Add to playlist">${SVG.plus}</button>
           <button data-act="media-del" data-id="${esc(m.id)}" title="Remove from library" aria-label="Remove from library">${SVG.x}</button>
         </div>
       </div>`;
@@ -82,40 +142,30 @@ export function addMediaPaths(paths: string[], name?: string): number {
   return added;
 }
 
-/** Finds or creates the playlist entry for a media item. */
-function playlistIndexForMedia(item: MediaItem): number {
-  const existing = lib.playlist.findIndex((p) => songOf(p.songId)?.mediaId === item.id);
-  if (existing >= 0) return existing;
-  // An audio item plays on the Cue channel and shows nothing (like an empty slide).
-  const song: Song =
-    item.kind === "audio"
-      ? {
-          id: uid(),
-          kind: "audio",
-          title: item.name,
-          author: "",
-          mediaId: item.id,
-          slides: [{ id: uid(), label: "Audio", text: "", audio: { path: item.path, name: item.name } }],
-          bg: { kind: "transparent" },
-        }
-      : {
-          id: uid(),
-          kind: "media",
-          title: item.name,
-          author: "",
-          mediaId: item.id,
-          slides: [{ id: uid(), label: item.kind === "video" ? "Video" : "Image", text: "" }],
-          bg: { kind: item.kind, path: item.path },
-        };
-  lib.songs.push(song);
-  return addToPlaylist(song.id);
-}
-
-/** Puts a picture or video on a playlist slide: it goes behind that slide and the next ones (mediaCueAt). */
-function setSlideMedia(item: number, i: number, id: string): void {
+/**
+ * Media dropped on a playlist slide always ends up inside that slide, never as a playlist item of
+ * its own: a picture is placed in the slide where it was dropped (slide-pictures.ts), a sound plays
+ * with the slide, and a video plays behind it and the next slides (mediaCueAt).
+ */
+function dropOnSlide(item: number, i: number, id: string, at: { x: number; y: number } | null): void {
   const song = itemSong(item);
   const m = lib.media.find((x) => x.id === id);
-  if (!song || !song.slides[i] || !m || m.kind === "audio" || song.kind === "media") return;
+  if (!song || !song.slides[i] || !m) return;
+  if (song.kind === "media" || song.kind === "audio") {
+    toast("Drop it on a slide of a song, scripture or presentation");
+    return;
+  }
+  if (m.kind === "image") {
+    void dropPicture(item, i, m, at ?? { x: 50, y: 50 });
+    return;
+  }
+  if (m.kind === "audio") {
+    song.slides[i].audio = { path: m.path, name: m.name };
+    persist();
+    renderStack();
+    toast(`“${m.name}” plays when slide ${i + 1} goes live`);
+    return;
+  }
   song.slides[i].media = { id: m.id, kind: m.kind, path: m.path, name: m.name };
   persist();
   renderStack();
@@ -126,6 +176,44 @@ function setSlideMedia(item: number, i: number, id: string): void {
   if (live.item === item && liveOnShown() && mediaCueAt(song, live.slide)?.from === i) showMedia({ ...m, path: localPath(m.path) });
 }
 
+/** Where a new slide would go in a presentation's slides for a point: before the first card after it. */
+function insertIndexAt(pres: HTMLElement, x: number, y: number): number {
+  const cards = [...pres.querySelectorAll<HTMLElement>(".slide[data-item]")];
+  const k = cards.findIndex((c) => {
+    const r = c.getBoundingClientRect();
+    return r.top > y || (r.bottom >= y && r.left + r.width / 2 > x);
+  });
+  return k < 0 ? cards.length : k;
+}
+
+/**
+ * Media dropped between or after a presentation's slides becomes a new slide in that presentation
+ * (never a playlist item of its own): a picture inside it, a video behind it, or a sound with it.
+ */
+function dropNewSlide(item: number, at: number, id: string): void {
+  const song = itemSong(item);
+  const m = lib.media.find((x) => x.id === id);
+  if (!song || !m) return;
+  if (song.kind === "media" || song.kind === "audio") {
+    toast("Drop it among the slides of a song, scripture or presentation");
+    return;
+  }
+  const label = m.kind === "image" ? "Picture" : m.kind === "video" ? "Video" : "Audio";
+  const slide: Song["slides"][number] = { id: uid(), label, text: "" };
+  if (m.kind === "video") slide.media = { id: m.id, kind: "video", path: m.path, name: m.name };
+  if (m.kind === "audio") slide.audio = { path: m.path, name: m.name };
+  song.slides.splice(at, 0, slide);
+  // The slide on air keeps its place.
+  if (live.item === item && live.slide >= at) live.slide++;
+  if (m.kind === "image") {
+    void dropPicture(item, at, m, "fit");
+    return;
+  }
+  persist();
+  renderStack();
+  toast(`“${m.name}” is now slide ${at + 1} of ${song.title}`);
+}
+
 /**
  * Drag a picture or video from the Media grid onto a slide. Done with pointer events, not HTML
  * drag-and-drop, which doesn't fire inside the window on Windows while file drops are on.
@@ -133,20 +221,37 @@ function setSlideMedia(item: number, i: number, id: string): void {
 function initMediaDrag(): void {
   const grid = $("media-grid");
   const stack = $("stack");
-  let drag: { id: string; name: string; x: number; y: number; ghost?: HTMLElement; over?: HTMLElement } | null = null;
+  let drag: { id: string; name: string; x: number; y: number; ghost?: HTMLElement; over?: HTMLElement; pres?: HTMLElement; at?: number } | null = null;
+  // Shows where a new slide would go when media is dropped beside the slides.
+  const marker = document.createElement("div");
+  marker.className = "slide-new-marker";
+  marker.innerHTML = `<div class="thumb">New slide</div>`;
+  const placeMarker = (pres: HTMLElement | undefined, at: number): void => {
+    const host = pres?.querySelector<HTMLElement>(".pres-slides");
+    if (!host) return marker.remove();
+    const cards = [...host.querySelectorAll<HTMLElement>(".slide[data-item]")];
+    if (cards[at] && marker.nextElementSibling !== cards[at]) host.insertBefore(marker, cards[at]);
+    else if (!cards[at] && host.lastElementChild !== marker) host.append(marker);
+  };
   let swallowClick = false;
 
-  const end = (drop: boolean): void => {
+  const end = (drop: boolean, e?: PointerEvent): void => {
     const d = drag;
     drag = null;
     if (!d?.ghost) return;
     d.ghost.remove();
     document.body.classList.remove("media-dragging");
     d.over?.classList.remove("drop-target");
+    marker.remove();
     // The pointerup also ends in a click on the tile, which would put the media on air.
     swallowClick = true;
     window.setTimeout(() => (swallowClick = false), 0);
-    if (drop && d.over) setSlideMedia(Number(d.over.dataset.item), Number(d.over.dataset.i), d.id);
+    if (drop && !d.over && d.pres && d.at !== undefined) return dropNewSlide(Number(d.pres.id.replace("pres-", "")), d.at, d.id);
+    if (!drop || !d.over) return;
+    // Where on the slide it was dropped, in % of the slide.
+    const r = d.over.querySelector(".thumb")?.getBoundingClientRect();
+    const at = e && r && r.width ? { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 } : null;
+    dropOnSlide(Number(d.over.dataset.item), Number(d.over.dataset.i), d.id, at);
   };
 
   grid.addEventListener("pointerdown", (e) => {
@@ -154,7 +259,7 @@ function initMediaDrag(): void {
     const tile = t.closest<HTMLElement>(".media-tile");
     if (e.button !== 0 || !tile || t.closest("button")) return;
     const m = lib.media.find((x) => x.id === tile.dataset.id);
-    if (m && m.kind !== "audio") drag = { id: m.id, name: m.name, x: e.clientX, y: e.clientY };
+    if (m) drag = { id: m.id, name: m.name, x: e.clientX, y: e.clientY };
   });
   window.addEventListener("pointermove", (e) => {
     if (!drag) return;
@@ -162,18 +267,25 @@ function initMediaDrag(): void {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
       drag.ghost = document.createElement("div");
       drag.ghost.className = "drag-ghost";
-      drag.ghost.textContent = `${drag.name} → drop on a slide`;
+      drag.ghost.textContent = `${drag.name} → into a slide, or beside them for a new one`;
       document.body.append(drag.ghost);
       document.body.classList.add("media-dragging");
     }
     e.preventDefault();
     drag.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 12}px)`;
-    const card = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("#stack .slide[data-item]") ?? undefined;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const card = hit?.closest<HTMLElement>("#stack .slide[data-item]") ?? undefined;
     if (card !== drag.over) {
       drag.over?.classList.remove("drop-target");
       card?.classList.add("drop-target");
       drag.over = card;
     }
+    // Beside a presentation's slides (not on one): a new slide there. Over the marker itself, keep its place.
+    const onMarker = !!hit && marker.contains(hit);
+    const pres = card ? undefined : onMarker ? drag.pres : (hit?.closest<HTMLElement>("#stack .pres") ?? undefined);
+    if (!onMarker) drag.at = pres ? insertIndexAt(pres, e.clientX, e.clientY) : undefined;
+    drag.pres = pres;
+    placeMarker(pres, drag.at ?? 0);
     // Near the top or bottom edge of the slides: scroll them.
     const r = stack.getBoundingClientRect();
     if (e.clientX >= r.left && e.clientX <= r.right) {
@@ -181,7 +293,7 @@ function initMediaDrag(): void {
       else if (e.clientY > r.bottom - 36 && e.clientY < r.bottom + 10) stack.scrollTop += 14;
     }
   });
-  window.addEventListener("pointerup", () => end(true));
+  window.addEventListener("pointerup", (e) => end(true, e));
   window.addEventListener("pointercancel", () => end(false));
   window.addEventListener("keydown", (e) => e.key === "Escape" && end(false));
   grid.addEventListener(
@@ -198,15 +310,31 @@ function initMediaDrag(): void {
 /** Wires this module's controls. Called once from main.ts, in the original order. */
 export function initMedia(): void {
   initMediaDrag();
+  // Inputs added, renamed or removed in Preferences ▸ Inputs.
+  const inputsChanged = (): void => {
+    if (ui.mediaFilter === "live" && !$("media-grid").hidden) renderMedia();
+  };
+  void listen(INPUTS_EVENT, inputsChanged);
+  window.addEventListener("storage", (e) => e.key === INPUTS_STORAGE && inputsChanged());
+  navigator.mediaDevices?.addEventListener?.("devicechange", inputsChanged);
 
   delegate($("media-grid"), "click", (act, el, ev) => {
+    if (act === "add-input") {
+      openPrefs("inputs:setup");
+      return;
+    }
+    if (act === "cam") {
+      if (!el.dataset.cam) {
+        openPrefs("inputs:setup");
+        return;
+      }
+      showCamera(el.dataset.cam, el.dataset.label ?? "Camera");
+      $("media-grid").querySelectorAll(".live-tile").forEach((t) => t.classList.toggle("on-air", t === el));
+      return;
+    }
     const item = lib.media.find((m) => m.id === el.dataset.id);
     if (!item) return;
-    if (act === "media-add") {
-      ev.stopPropagation();
-      playlistIndexForMedia(item);
-      toast(`Added “${item.name}” to the playlist`);
-    } else if (act === "media-del") {
+    if (act === "media-del") {
       ev.stopPropagation();
       lib.media = lib.media.filter((m) => m.id !== item.id);
       persist();

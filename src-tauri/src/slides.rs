@@ -69,8 +69,26 @@ try {
     if err.contains("NO_POWERPOINT") {
         Err("Slides as pictures needs Microsoft PowerPoint on this computer. Import it as text instead.".into())
     } else {
-        Err(format!("PowerPoint couldn't export the slides: {}", err.trim()))
+        Err(format!(
+            "PowerPoint couldn't export the slides: {}",
+            err.trim()
+        ))
     }
+}
+
+/// Asks macOS whether the app with this id is running, without starting it.
+/// `None` when no such app is installed.
+#[cfg(target_os = "macos")]
+fn app_running(id: &str) -> Option<bool> {
+    let res = Command::new("osascript")
+        .arg("-e")
+        .arg(format!(r#"application id "{id}" is running"#))
+        .output()
+        .ok()?;
+    if !res.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&res.stdout).trim() == "true")
 }
 
 #[cfg(target_os = "macos")]
@@ -78,6 +96,7 @@ fn run_exporter(deck: &Path, out: &Path) -> Result<(), String> {
     // Keynote opens .pptx and exports every slide as a picture. The newer and older Keynote have
     // different app ids; whichever is installed is used. The id has to be written into the script:
     // AppleScript looks up Keynote's commands ("export … as slide images") when it compiles.
+    // Nothing here activates Keynote, so a hidden Keynote stays hidden while it works.
     let script = |id: &str| {
         format!(
             r#"
@@ -95,31 +114,51 @@ end run
 "#
         )
     };
-    let missing = |e: &str| e.contains("-1728") || e.contains("-10814") || e.contains("get application");
-    let mut last = String::new();
-    for id in ["com.apple.Keynote", "com.apple.iWork.Keynote"] {
-        let res = Command::new("osascript")
-            .arg("-e")
-            .arg(script(id))
-            .arg(deck)
-            .arg(out)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if res.status.success() {
-            return Ok(());
-        }
-        last = String::from_utf8_lossy(&res.stderr).trim().to_string();
-        if !missing(&last) {
-            break;
-        }
-    }
-    if last.contains("-1743") {
-        return Err("Stagecast isn't allowed to use Keynote. Allow it in System Settings ▸ Privacy & Security ▸ Automation, then try again.".into());
-    }
-    if missing(&last) {
+    let Some((id, was_running)) = ["com.apple.Keynote", "com.apple.iWork.Keynote"]
+        .into_iter()
+        .find_map(|id| app_running(id).map(|r| (id, r)))
+    else {
         return Err("Slides as pictures needs Keynote (free from the App Store). Import it as text instead.".into());
+    };
+    if !was_running {
+        // -g: don't bring it to the front; -j: start it hidden (no window, nothing comes forward).
+        let started = Command::new("open")
+            .args(["-g", "-j", "-b", id])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !started.success() {
+            return Err("Keynote couldn't be started. Import it as text instead.".into());
+        }
+        for _ in 0..60 {
+            if app_running(id) == Some(true) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
     }
-    Err(format!("Keynote couldn't export the slides: {last}"))
+    let res = Command::new("osascript")
+        .arg("-e")
+        .arg(script(id))
+        .arg(deck)
+        .arg(out)
+        .output()
+        .map_err(|e| e.to_string());
+    // Started only for this: quit it again so it doesn't linger. One the operator had open stays.
+    if !was_running {
+        let _ = Command::new("osascript")
+            .arg("-e")
+            .arg(format!(r#"tell application id "{id}" to quit saving no"#))
+            .output();
+    }
+    let res = res?;
+    if res.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&res.stderr).trim().to_string();
+    if err.contains("-1743") {
+        return Err("Sanctuary Deck isn't allowed to use Keynote. Allow it in System Settings ▸ Privacy & Security ▸ Automation, then try again.".into());
+    }
+    Err(format!("Keynote couldn't export the slides: {err}"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]

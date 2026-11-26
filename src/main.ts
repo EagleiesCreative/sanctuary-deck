@@ -1,6 +1,9 @@
 import "./base.css";
 import "./styles.css";
 import { hydrateIcons } from "./shared/icons";
+import { noBrowserMenu } from "./shared/render";
+
+noBrowserMenu();
 import { loadLibrary } from "./shared/store";
 import { type Theme } from "./shared/types";
 import { invoke } from "@tauri-apps/api/core";
@@ -13,7 +16,6 @@ import { renderLibrary } from "./operator/library";
 import { renderMedia, initMedia } from "./operator/media";
 import { renderPlaylist, renderStack, refreshOutputs } from "./operator/show-view";
 import { push } from "./operator/frame";
-import { startNdiIfOn, initNdiOut } from "./operator/ndi-out";
 import { LIVE_KEY, RESUME_MAX_AGE_MS, goLive } from "./operator/navigation";
 import { loadFonts } from "./operator/editor/fonts";
 import { initMenu } from "./operator/menu";
@@ -26,14 +28,17 @@ import { initPlayers } from "./operator/players";
 import { bindActiveService, initServices, switchService } from "./operator/services";
 import { checkMedia, initSync, initSyncUi } from "./operator/sync";
 import { initMediaFolder } from "./operator/media-folder";
+import { initSlidePictures } from "./operator/slide-pictures";
+import { initContextMenus } from "./operator/context-menus";
 
 // Each module wires its own controls; the order matches the old single file.
 initDom();
 initState();
-initNdiOut();
 initTabs();
 initScripture();
 initMedia();
+initSlidePictures();
+initContextMenus();
 initMenu();
 initWiring();
 initCountdowns();
@@ -84,7 +89,6 @@ async function boot(): Promise<void> {
   void renderBibleSelect();
   if (notice) toast(notice);
   startRemoteIfOn();
-  void startNdiIfOn();
   await offerResume();
 }
 

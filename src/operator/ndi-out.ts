@@ -1,37 +1,58 @@
 import { drawLook, easeInOut, lookAt, type TransitionKind } from "../shared/transitions";
-import { lyricsFonts, lowerThirdFonts, drawLyrics, drawLowerThird } from "../shared/canvas-render";
-import { type Background, type Frame } from "../shared/types";
+import { drawBackground, drawCover, drawLowerThirdOver, drawOverlays, drawText, lowerThirdFonts, lyricsFonts, objectImages } from "../shared/canvas-render";
+import { followClock, savedKeyColor } from "../shared/render";
+import { showsVideo, type OutputConfig } from "../shared/outputs";
+import { type Frame, type MediaClock } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { toast } from "./dom";
-import { buildFrame } from "./frame";
+import { cameraVideo } from "../shared/camera";
 import { lib } from "./state";
 
-// ---------------------------------------------------------------- NDI output
+// ---------------------------------------------------------------- NDI outputs
 
-// Lyrics and the lower third go out as two NDI sources (Preferences ▸ Displays ▸ NDI). A picture
-// is drawn and sent only when what a source shows changes; the backend repeats it at 30 fps.
-const NDI_W = 1920;
-const NDI_H = 1080;
-type NdiSource = "lyrics" | "lower";
-let ndiOn = false;
-let ndiBusy = false;
-let ndiPending: Frame | null = null;
-let lastNdiWarning = 0;
-/** What each source last sent, so unchanged pictures aren't redrawn. */
-const ndiSent: Record<NdiSource, string> = { lyrics: "", lower: "" };
-let ndiCanvases: Record<NdiSource, CanvasRenderingContext2D> | null = null;
-/** The lyrics picture last sent, to fade from; and a scratch canvas to blend on. */
-let ndiPrev: CanvasRenderingContext2D | null = null;
-let ndiBlend: CanvasRenderingContext2D | null = null;
-/** Pictures per second while fading (each is a full 1080p frame over IPC, so kept modest). */
-const NDI_FADE_FPS = 25;
+// Each NDI output in the outputs list (Preferences ▸ Displays) is drawn here on its own canvas at
+// its own size, with only its chosen layers, and handed to its NDI sender in the backend (which
+// repeats the last picture at 30 fps). A picture is sent when what the output shows changes; while
+// it shows a playing video, every frame is sent, about 30 a second.
 
-/** Background pictures by path, loaded once. `null` = couldn't be loaded or drawn; it's left out. */
-const ndiImages = new Map<string, Promise<HTMLImageElement | null>>();
+/** Pictures per second while a video plays or a transition runs. */
+const LIVE_FPS = 30;
+
+interface Sender {
+  cfg: OutputConfig;
+  /** The picture as it is now, the one before a transition, and a scratch canvas to blend on. */
+  now: CanvasRenderingContext2D;
+  prev: CanvasRenderingContext2D;
+  blend: CanvasRenderingContext2D;
+  /** What the picture showed last time (layers' content), to notice changes. */
+  key: string;
+  trans: { start: number; ms: number; kind: TransitionKind } | null;
+  busy: boolean;
+  /** A newer frame arrived while sending; go again. */
+  again: boolean;
+}
+
+const senders = new Map<string, Sender>();
+let frame: Frame | null = null;
+let ticker = 0;
+let lastWarning = 0;
+
+function canvas2d(w: number, h: number): CanvasRenderingContext2D {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("no 2D canvas");
+  return ctx;
+}
+
+// ---- pictures and videos the layers need
+
+/** Pictures by path, loaded once. `null` = couldn't be loaded or read back; it's left out. */
+const images = new Map<string, Promise<HTMLImageElement | null>>();
 
 function loadImage(path: string): Promise<HTMLImageElement | null> {
-  let p = ndiImages.get(path);
+  let p = images.get(path);
   if (!p) {
     const img = new Image();
     // Without this the canvas becomes "tainted" and its pixels can't be read back for NDI.
@@ -41,178 +62,305 @@ function loadImage(path: string): Promise<HTMLImageElement | null> {
       () => img,
       () => null,
     );
-    ndiImages.set(path, p);
+    images.set(path, p);
   }
   return p;
 }
 
-const bgImage = (bg: Background): Promise<HTMLImageElement | null> => (bg.kind === "image" ? loadImage(bg.path) : Promise.resolve(null));
-
-/** The overlay pictures a frame needs, loaded. */
-async function overlayImages(f: Frame): Promise<Map<string, HTMLImageElement | null>> {
-  const paths = [...new Set((f.overlays ?? []).map((o) => o.path))];
-  const loaded = await Promise.all(paths.map(loadImage));
-  return new Map(paths.map((p, i) => [p, loaded[i]]));
-}
-
-function canvas2d(): CanvasRenderingContext2D {
-  const c = document.createElement("canvas");
-  c.width = NDI_W;
-  c.height = NDI_H;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("no 2D canvas");
-  return ctx;
-}
-
-const sendPicture = (source: NdiSource, img: ImageData): Promise<unknown> =>
-  invoke("ndi_frame", new Uint8Array(img.data.buffer), {
-    headers: { "x-source": source, "x-width": String(NDI_W), "x-height": String(NDI_H) },
-  });
-
 /**
- * Plays the transition on NDI Lyrics from the last picture to `next` over `ms`, sending the
- * in-between pictures. Stops early when a newer frame is waiting (that one starts from wherever this got to).
+ * Hidden <video>s playing on the same clock as the screens, one per file, drawn into NDI pictures.
+ * They have to be on the page (if tiny and invisible) for the browser to keep decoding them.
  */
-async function fadeLyrics(next: CanvasRenderingContext2D, ms: number, kind: TransitionKind): Promise<void> {
-  if (!ndiPrev || ms <= 0 || kind === "cut") return;
-  ndiBlend ??= canvas2d();
-  const steps = Math.max(2, Math.round((ms / 1000) * NDI_FADE_FPS));
-  const t0 = performance.now();
-  for (let i = 1; i < steps; i++) {
-    if (ndiPending) return;
-    // NDI Lyrics can be see-through (for keying), so the old picture always has to go by itself.
-    const look = lookAt(kind, easeInOut(i / steps), false);
-    ndiBlend.clearRect(0, 0, NDI_W, NDI_H);
-    drawLook(ndiBlend, ndiPrev.canvas, look.prev, NDI_W, NDI_H);
-    drawLook(ndiBlend, next.canvas, look.next, NDI_W, NDI_H);
-    await sendPicture("lyrics", ndiBlend.getImageData(0, 0, NDI_W, NDI_H));
-    const wait = t0 + (ms * (i + 1)) / steps - performance.now();
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+const videos = new Map<string, HTMLVideoElement>();
+let videoHost: HTMLElement | null = null;
+/** Each video's clock, read from the latest frame. */
+const clocks = new Map<string, () => MediaClock | undefined>();
+
+function video(path: string, clock: () => MediaClock | undefined): HTMLVideoElement {
+  clocks.set(path, clock);
+  let v = videos.get(path);
+  if (!v) {
+    videoHost ??= Object.assign(document.body.appendChild(document.createElement("div")), {
+      ariaHidden: "true",
+    });
+    videoHost.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;overflow:hidden";
+    v = document.createElement("video");
+    v.crossOrigin = "anonymous";
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.src = convertFileSrc(path);
+    videoHost.appendChild(v);
+    followClock(v, () => clocks.get(path)?.());
+    void v.play().catch(() => undefined);
+    videos.set(path, v);
+  }
+  return v;
+}
+
+/** Drops videos no NDI output shows any more. */
+/** Cameras and capture cards on the media layer, open while an NDI output shows them. */
+const cameras = new Map<string, { el: HTMLVideoElement; release: () => void }>();
+
+function camera(deviceId: string): HTMLVideoElement {
+  let c = cameras.get(deviceId);
+  if (!c) {
+    c = cameraVideo(deviceId);
+    cameras.set(deviceId, c);
+  }
+  return c.el;
+}
+
+function pruneCameras(): void {
+  const keep =
+    frame && !frame.blackout && frame.media?.kind === "camera" && [...senders.values()].some(({ cfg }) => cfg.view === "show" && cfg.layers.media) ? frame.media.path : "";
+  for (const [id, c] of cameras) {
+    if (id === keep) continue;
+    c.release();
+    cameras.delete(id);
   }
 }
 
-/** Keeps a copy of the lyrics picture just sent, to fade from next time. */
-function keepLyrics(from: CanvasRenderingContext2D): void {
-  ndiPrev ??= canvas2d();
-  ndiPrev.clearRect(0, 0, NDI_W, NDI_H);
-  ndiPrev.drawImage(from.canvas, 0, 0);
-}
-
-function ndiContexts(): Record<NdiSource, CanvasRenderingContext2D> {
-  if (!ndiCanvases) {
-    const make = () => {
-      const c = document.createElement("canvas");
-      c.width = NDI_W;
-      c.height = NDI_H;
-      const ctx = c.getContext("2d", { willReadFrequently: true });
-      if (!ctx) throw new Error("no 2D canvas");
-      return ctx;
-    };
-    ndiCanvases = { lyrics: make(), lower: make() };
+function pruneVideos(keep: Set<string>): void {
+  for (const [path, v] of videos) {
+    if (keep.has(path)) continue;
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+    v.remove();
+    videos.delete(path);
+    clocks.delete(path);
   }
-  return ndiCanvases;
 }
 
-/** Queues the latest frame for NDI; frames that arrive while one is being sent are coalesced. */
-export function scheduleNdi(frame: Frame): void {
-  if (!ndiOn) return;
-  ndiPending = frame;
-  if (ndiBusy) return;
-  ndiBusy = true;
-  setTimeout(() => void drainNdi(), 0);
+// ---- drawing
+
+/** What the output shows, from the layers it draws; a change starts a transition. */
+function contentKey(o: OutputConfig, f: Frame): string {
+  const L = o.layers;
+  return JSON.stringify([
+    f.blackout,
+    o.screenColorOn ? o.screenColor : 0,
+    L.media ? (f.media ? [f.media.kind, f.media.path] : null) : 0,
+    L.background ? f.bg : 0,
+    L.text ? [f.clearText, f.text, f.footer, f.theme, f.textFrame, f.boxes, f.textBelow, f.textLook] : 0,
+    L.overlays ? f.overlays : 0,
+    L.lowerThird ? f.lowerThird : 0,
+  ]);
 }
 
-async function drainNdi(): Promise<void> {
+/** Draws one output's picture as `f` has it now. */
+async function draw(s: Sender, f: Frame): Promise<void> {
+  const { cfg: o, now: ctx } = s;
+  const { width: w, height: h } = ctx.canvas;
+  const L = o.layers;
+  const fonts = [...(L.text ? lyricsFonts(f, h) : []), ...(L.lowerThird ? lowerThirdFonts(h) : [])];
+  // Without this the first picture in a font can be drawn in a fallback font.
+  await Promise.all(fonts.map((font) => document.fonts.load(font).catch(() => [])));
+  const bgPicture = L.background && f.bg.kind === "image" ? await loadImage(f.bg.path) : null;
+  const mediaPicture = L.media && f.media?.kind === "image" ? await loadImage(f.media.path) : null;
+  const logoPaths = L.overlays ? [...new Set((f.overlays ?? []).map((x) => x.path))] : [];
+  const logos = new Map(await Promise.all(logoPaths.map(async (p) => [p, await loadImage(p)] as const)));
+  const objPics = new Map(await Promise.all((L.text ? objectImages(f) : []).map(async (p) => [p, await loadImage(p)] as const)));
+
+  ctx.clearRect(0, 0, w, h);
+  if (o.behind !== "transparent") {
+    ctx.fillStyle = o.behind === "key" ? savedKeyColor() : o.screenColorOn && o.screenColor ? o.screenColor : "#000";
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (f.blackout) return;
+  if (L.media && f.media) {
+    if (f.media.kind === "video") {
+      const v = video(f.media.path, () => frame?.media ?? undefined);
+      drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);
+    } else if (f.media.kind === "camera") {
+      const v = camera(f.media.path);
+      if (v.videoWidth) drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);
+    } else if (mediaPicture) drawCover(ctx, mediaPicture, mediaPicture.naturalWidth, mediaPicture.naturalHeight, w, h);
+  }
+  if (L.background) {
+    if (f.bg.kind === "video") {
+      const v = video(f.bg.path, () => (frame?.bgStart === undefined ? undefined : { start: frame.bgStart, loop: true }));
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, w, h);
+      drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);
+    } else drawBackground(ctx, f.bg, w, h, bgPicture);
+  }
+  if (L.text && !f.clearText) drawText(ctx, f, w, h, objPics);
+  if (L.overlays) drawOverlays(ctx, f.overlays ?? [], w, h, logos);
+  if (L.lowerThird) drawLowerThirdOver(ctx, f, w, h);
+}
+
+async function send(s: Sender, ctx: CanvasRenderingContext2D): Promise<void> {
+  const { width: w, height: h } = ctx.canvas;
+  let img: ImageData;
   try {
-    while (ndiPending && ndiOn) {
-      const f = ndiPending;
-      ndiPending = null;
-      await sendNdi(f);
-    }
-  } finally {
-    ndiBusy = false;
+    img = ctx.getImageData(0, 0, w, h);
+  } catch (err) {
+    // A picture the canvas may not read back: leave pictures out of this output from now on.
+    console.error("NDI: pictures left out", err);
+    for (const k of images.keys()) images.set(k, Promise.resolve(null));
+    s.now = canvas2d(w, h);
+    s.key = "";
+    return;
   }
+  // The live stream's picture goes to the stream engine; every other one to its NDI sender.
+  if (s.cfg.id === STREAM_ID) {
+    await invoke("stream_frame", new Uint8Array(img.data.buffer), { headers: { "x-width": String(w), "x-height": String(h) } });
+    return;
+  }
+  await invoke("ndi_frame", new Uint8Array(img.data.buffer), {
+    headers: { "x-source": s.cfg.id, "x-width": String(w), "x-height": String(h) },
+  });
 }
 
-async function sendNdi(f: Frame): Promise<void> {
-  const keys: Record<NdiSource, string> = {
-    lyrics: JSON.stringify([f.bg, f.text, f.footer, f.theme, f.textFrame, f.boxes, f.blackout, f.clearText, f.overlays]),
-    lower: JSON.stringify(f.lowerThird),
-  };
-  for (const source of ["lyrics", "lower"] as const) {
-    if (keys[source] === ndiSent[source]) continue;
-    try {
-      // Without this the first picture in a font can be drawn in a fallback font.
-      const fonts = source === "lyrics" ? lyricsFonts(f, NDI_H) : lowerThirdFonts(NDI_H);
-      await Promise.all(fonts.map((font) => document.fonts.load(font).catch(() => [])));
-      const ctx = ndiContexts()[source];
-      let img: ImageData;
-      if (source === "lyrics") {
-        const picture = await bgImage(f.bg);
-        const overlays = await overlayImages(f);
-        drawLyrics(ctx, f, NDI_W, NDI_H, picture, overlays);
-        try {
-          img = ctx.getImageData(0, 0, NDI_W, NDI_H);
-        } catch (err) {
-          // A picture the canvas may not read back: send the frame without pictures from now on.
-          console.error("NDI: pictures left out", err);
-          if (f.bg.kind === "image") ndiImages.set(f.bg.path, Promise.resolve(null));
-          for (const p of overlays.keys()) ndiImages.set(p, Promise.resolve(null));
-          ndiCanvases = null;
-          const fresh = ndiContexts()[source];
-          drawLyrics(fresh, f, NDI_W, NDI_H, null);
-          img = fresh.getImageData(0, 0, NDI_W, NDI_H);
-        }
-        await fadeLyrics(ndiContexts().lyrics, f.transitionMs ?? 0, f.transition ?? "fade");
-      } else {
-        drawLowerThird(ctx, f, NDI_W, NDI_H);
-        img = ctx.getImageData(0, 0, NDI_W, NDI_H);
+/** Brings one output up to date: redraws, blends a running transition, and sends. */
+async function step(s: Sender): Promise<void> {
+  if (s.busy) {
+    s.again = true;
+    return;
+  }
+  s.busy = true;
+  try {
+    do {
+      s.again = false;
+      const f = frame;
+      if (!f || !senders.has(s.cfg.id)) break;
+      const key = contentKey(s.cfg, f);
+      const changed = key !== s.key;
+      const live = showsVideo(s.cfg, f);
+      if (changed) {
+        const kind = f.transition ?? "fade";
+        const ms = kind === "cut" ? 0 : (f.transitionMs ?? 0);
+        // The picture on air now becomes the one the transition starts from.
+        if (s.key && ms > 0) {
+          s.prev.clearRect(0, 0, s.prev.canvas.width, s.prev.canvas.height);
+          s.prev.drawImage(s.trans ? s.blend.canvas : s.now.canvas, 0, 0);
+          s.trans = { start: performance.now(), ms, kind };
+        } else s.trans = null;
+        s.key = key;
       }
-      await sendPicture(source, img);
-      if (source === "lyrics") keepLyrics(ndiContexts().lyrics);
-      ndiSent[source] = keys[source];
-    } catch (err) {
-      console.error("NDI frame not sent", err);
-      if (Date.now() - lastNdiWarning < 30_000) continue;
-      lastNdiWarning = Date.now();
+      if (!changed && !live && !s.trans) break;
+      await draw(s, f);
+      let out = s.now;
+      if (s.trans) {
+        const t = (performance.now() - s.trans.start) / s.trans.ms;
+        if (t >= 1) s.trans = null;
+        else {
+          // Over a solid backing the old picture can stay put; over a see-through one it has to go by itself.
+          const look = lookAt(s.trans.kind, easeInOut(t), s.cfg.behind !== "transparent");
+          const { width: w, height: h } = s.blend.canvas;
+          s.blend.clearRect(0, 0, w, h);
+          drawLook(s.blend, s.prev.canvas, look.prev, w, h);
+          drawLook(s.blend, s.now.canvas, look.next, w, h);
+          out = s.blend;
+        }
+      }
+      await send(s, out);
+    } while (s.again);
+  } catch (err) {
+    console.error("NDI frame not sent", err);
+    if (Date.now() - lastWarning > 30_000) {
+      lastWarning = Date.now();
       toast(`NDI picture could not be sent: ${String(err)}`);
     }
+  } finally {
+    s.busy = false;
   }
 }
 
-/** NDI switched on or off (here at launch, or from Preferences). Turning on sends the current picture. */
-function setNdiOn(on: boolean, sendNow: boolean): void {
-  ndiOn = on;
-  ndiPrev = null;
-  ndiSent.lyrics = "";
-  ndiSent.lower = "";
-  if (on && sendNow) scheduleNdi(buildFrame());
+/** The video files the NDI outputs show right now. */
+function videosInUse(): Set<string> {
+  const paths = new Set<string>();
+  if (!frame || frame.blackout) return paths;
+  for (const { cfg } of senders.values()) {
+    if (cfg.view !== "show") continue;
+    if (cfg.layers.media && frame.media?.kind === "video") paths.add(frame.media.path);
+    if (cfg.layers.background && frame.bg.kind === "video") paths.add(frame.bg.path);
+  }
+  return paths;
 }
 
-/** Turns NDI back on at launch if it was on (Preferences ▸ Displays owns the switch). */
-export async function startNdiIfOn(): Promise<void> {
-  try {
-    if (localStorage.getItem("stagecast.ndi.on") === "1") {
-      await invoke("ndi_start");
-      setNdiOn(true, false);
-    } else {
-      // A reloaded window: NDI may still be running in the backend.
-      const st = await invoke<{ running: boolean }>("ndi_status");
-      setNdiOn(st.running, false);
+/** Every NDI output that needs a new picture now: all of them on a change, the moving ones on each tick. */
+function stepAll(changed: boolean): void {
+  if (changed) {
+    pruneVideos(videosInUse());
+    pruneCameras();
+  }
+  for (const s of senders.values()) {
+    if (changed || s.trans || (frame && showsVideo(s.cfg, frame))) void step(s);
+  }
+  // Keep ticking while something moves; stop when everything is still.
+  const moving = [...senders.values()].some((s) => s.trans || (frame && showsVideo(s.cfg, frame)));
+  if (moving && !ticker) ticker = window.setInterval(() => stepAll(false), 1000 / LIVE_FPS);
+  else if (!moving && ticker) {
+    window.clearInterval(ticker);
+    ticker = 0;
+  }
+}
+
+/** The latest frame from the operator: NDI outputs redraw what changed. */
+export function scheduleNdi(f: Frame): void {
+  frame = f;
+  if (senders.size) stepAll(true);
+}
+
+/**
+ * The NDI outputs that are on (from operator/outputs.ts). New or resized ones start from a fresh
+ * picture; ones switched off are dropped.
+ */
+/** The live stream is drawn like an NDI output, under this id (see setStreamOutput). */
+export const STREAM_ID = "__stream";
+let ndiList: OutputConfig[] = [];
+let streamCfg: OutputConfig | null = null;
+
+export function setNdiOutputs(list: OutputConfig[]): void {
+  ndiList = list;
+  syncSenders();
+}
+
+/** Starts (or, with null, stops) drawing the live stream's picture. */
+export function setStreamOutput(cfg: OutputConfig | null): void {
+  streamCfg = cfg ? { ...cfg, id: STREAM_ID } : null;
+  syncSenders();
+}
+
+function syncSenders(): void {
+  const list = streamCfg ? [...ndiList, streamCfg] : ndiList;
+  for (const id of [...senders.keys()]) if (!list.some((o) => o.id === id)) senders.delete(id);
+  for (const o of list) {
+    const s = senders.get(o.id);
+    const sized = s && s.now.canvas.width === o.width && s.now.canvas.height === o.height;
+    if (s && sized) {
+      if (JSON.stringify([s.cfg.layers, s.cfg.behind]) !== JSON.stringify([o.layers, o.behind])) s.key = "";
+      s.cfg = o;
+      continue;
     }
-  } catch (err) {
-    toast(`NDI could not start: ${String(err)}`);
+    senders.set(o.id, {
+      cfg: o,
+      now: canvas2d(o.width, o.height),
+      prev: canvas2d(o.width, o.height),
+      blend: canvas2d(o.width, o.height),
+      key: "",
+      trans: null,
+      busy: false,
+      again: false,
+    });
   }
+  if (!senders.size) {
+    pruneVideos(new Set());
+    pruneCameras();
+    if (ticker) window.clearInterval(ticker);
+    ticker = 0;
+    return;
+  }
+  // The new senders need a first picture; the key colour may have changed too.
+  for (const s of senders.values()) s.key = "";
+  if (frame) stepAll(true);
 }
 
 /** Scripture and media items are generated; drop the ones no playlist entry uses. */
 export function pruneHidden(): void {
   const used = new Set(lib.services.flatMap((s) => s.items.map((p) => p.songId)));
   lib.songs = lib.songs.filter((s) => !s.kind || s.kind === "song" || used.has(s.id));
-}
-
-/** Wires this module's controls. Called once from main.ts, in the original order. */
-export function initNdiOut(): void {
-
-  void listen<boolean>("ndi-changed", (e) => setNdiOn(e.payload, true));
 }

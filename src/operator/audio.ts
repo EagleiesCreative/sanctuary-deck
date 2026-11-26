@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask, open } from "@tauri-apps/plugin-dialog";
+import { loadAudioOutput, outputArgs } from "../shared/audio-settings";
 import { hydrateIcons } from "../shared/icons";
 import { nextPos, playOrder, prevPos, removeTrack } from "../shared/music";
 import { fmtTimer } from "../shared/render";
@@ -321,9 +322,10 @@ async function addTracks(): Promise<void> {
   renderAudio();
 }
 
-/** Picks up what the engine is playing (it outlives this window), and the saved device. */
+/** Picks up what the engine is playing (it outlives this window), and the saved device, volume and delay. */
 async function restore(): Promise<void> {
   try {
+    await invoke("audio_set_output", outputArgs(loadAudioOutput()));
     const device = localStorage.getItem(DEVICE_KEY);
     if (device) await invoke("audio_set_device", { name: device });
   } catch (err) {
@@ -402,7 +404,7 @@ export function initAudio(): void {
   $("mu-del").addEventListener("click", async () => {
     const pl = playlist();
     if (!pl) return;
-    const yes = await ask(`Delete the music playlist “${pl.name}”? The audio files stay in Media.`, { title: "Stagecast", kind: "warning" });
+    const yes = await ask(`Delete the music playlist “${pl.name}”? The audio files stay in Media.`, { title: "Sanctuary Deck", kind: "warning" });
     if (!yes) return;
     if (music.playing) musicStop();
     lib.musicPlaylists = lib.musicPlaylists.filter((p) => p.id !== pl.id);

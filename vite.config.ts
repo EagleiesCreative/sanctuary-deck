@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 const host = process.env.TAURI_DEV_HOST;
 
-// Entry pages: the operator UI (index.html), the display output (output.html) and preferences (prefs.html).
+// Entry pages: the operator UI (index.html), the display output (output.html), preferences (prefs.html) and the Layout window (layout.html).
 export default defineConfig({
   clearScreen: false,
   server: {
@@ -19,6 +19,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         output: resolve(__dirname, "output.html"),
         prefs: resolve(__dirname, "prefs.html"),
+        layout: resolve(__dirname, "layout.html"),
       },
     },
   },

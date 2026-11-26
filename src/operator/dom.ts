@@ -28,15 +28,15 @@ export const extOf = (p: string): string => (p.split(".").pop() ?? "").toLowerCa
 export const fileTitle = (path: string): string => baseName(path).replace(/\.[^.]+$/, "");
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Group tag colours (muted system hues) for slide captions. */
+/** Group tag colours (calm low-chroma studio hues) for slide captions and Reflow strips. */
 const TAGS: [RegExp, string][] = [
-  [/chorus|refrain/i, "#a3324d"],
-  [/verse/i, "#2c5aa0"],
-  [/bridge/i, "#9a6b1f"],
-  [/pre/i, "#6a4ea3"],
+  [/chorus|refrain/i, "#8a4656"],
+  [/verse/i, "#3f6387"],
+  [/bridge/i, "#856a41"],
+  [/pre/i, "#615282"],
 ];
 export function tagColor(label: string, kind: Song["kind"]): string {
-  if (kind === "scripture") return "#2d7a5a";
+  if (kind === "scripture") return "#3e735f";
   for (const [re, color] of TAGS) if (re.test(label)) return color;
   return "rgba(255,255,255,0.16)";
 }
@@ -65,8 +65,99 @@ export function toast(text: string): void {
   toastTimer = window.setTimeout(() => toastEl?.classList.remove("show"), 2200);
 }
 
+/** One entry of a pull-down menu, or "sep" for a dividing line. A disabled entry is shown greyed out. */
+export type MenuItem = { label: string; run: () => void; danger?: boolean; disabled?: boolean } | "sep";
+
+let menuEl: HTMLElement | null = null;
+let menuAnchor: HTMLElement | null = null;
+
+export function closeMenu(): void {
+  menuEl?.remove();
+  menuEl = null;
+  menuAnchor = null;
+}
+
+function buildMenu(items: MenuItem[]): HTMLElement {
+  const m = document.createElement("div");
+  m.className = "pop-menu";
+  m.setAttribute("role", "menu");
+  for (const it of items) {
+    if (it === "sep") {
+      const s = document.createElement("div");
+      s.className = "pm-sep";
+      s.setAttribute("role", "separator");
+      m.append(s);
+      continue;
+    }
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.textContent = it.label;
+    b.disabled = !!it.disabled;
+    b.classList.toggle("danger", !!it.danger);
+    b.addEventListener("click", () => {
+      closeMenu();
+      it.run();
+    });
+    m.append(b);
+  }
+  document.body.append(m);
+  return m;
+}
+
+/** A small pull-down under a toolbar button (Start Stream / Stream Settings…). Clicking the button again closes it. */
+export function popMenu(anchor: HTMLElement, items: MenuItem[]): void {
+  const again = menuAnchor === anchor;
+  closeMenu();
+  if (again) return;
+  const m = buildMenu(items);
+  const r = (anchor.querySelector(".tbb-ic") ?? anchor).getBoundingClientRect();
+  m.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - m.offsetWidth - 8))}px`;
+  m.style.top = `${r.bottom + 6}px`;
+  menuEl = m;
+  menuAnchor = anchor;
+  m.querySelector("button")?.focus();
+}
+
+/** A right-click menu at the pointer, kept inside the window. `anchor` is what was clicked (focus returns there). */
+export function popMenuAt(x: number, y: number, items: MenuItem[], anchor: HTMLElement | null = null): void {
+  closeMenu();
+  const m = buildMenu(items);
+  m.style.left = `${Math.max(8, Math.min(x, window.innerWidth - m.offsetWidth - 8))}px`;
+  m.style.top = `${Math.max(8, Math.min(y, window.innerHeight - m.offsetHeight - 8))}px`;
+  menuEl = m;
+  menuAnchor = anchor;
+  m.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+}
+
 /** Wires this module's controls. Called once from main.ts, in the original order. */
 export function initDom(): void {
+  // Pull-down menus close on a click elsewhere or Escape; arrow keys move between entries.
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target as Node;
+    if (menuEl && !menuEl.contains(t) && !menuAnchor?.contains(t)) closeMenu();
+  });
+  // Capture phase, so Escape here doesn't also clear the screen (the show's own shortcuts).
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!menuEl) return;
+      e.stopPropagation();
+      if (e.key === "Escape") {
+        const a = menuAnchor;
+        closeMenu();
+        a?.focus();
+        e.preventDefault();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const all = [...menuEl.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        const i = all.indexOf(document.activeElement as HTMLButtonElement);
+        all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+  window.addEventListener("blur", closeMenu);
 
   if (!/Mac/i.test(navigator.userAgent)) document.body.classList.add("not-mac");
 }

@@ -1,4 +1,4 @@
-# Builds the Windows installer (Stagecast_<version>_x64-setup.exe) on GitHub's Windows machines.
+# Builds the Windows installer (Sanctuary Deck_<version>_x64-setup.exe) on GitHub's Windows machines.
 #
 # - Every push to main: the installer is attached to the run (Actions tab ▸ the run ▸ Artifacts).
 # - Run it by hand any time: Actions ▸ "Windows installer" ▸ Run workflow.
@@ -79,7 +79,7 @@ jobs:
       - name: Keep the installer with this run
         uses: actions/upload-artifact@v4
         with:
-          name: Stagecast-Windows-setup
+          name: Sanctuary-Deck-Windows-setup
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 

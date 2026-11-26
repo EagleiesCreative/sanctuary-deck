@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1e1e1e" />
-    <title>Stagecast Remote</title>
+    <meta name="theme-color" content="#181a1d" />
+    <title>Sanctuary Deck Remote</title>
     <style>
       :root {
         color-scheme: dark;
-        --bg: #1e1e1e;
-        --surface: #2a2a2c;
-        --fill: rgba(255, 255, 255, 0.1);
-        --text: rgba(255, 255, 255, 0.92);
-        --muted: rgba(255, 255, 255, 0.56);
-        --accent: #0a84ff;
-        --live: #ff453a;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+        --bg: #181a1d;
+        --surface: #22262b;
+        --fill: rgba(255, 255, 255, 0.09);
+        --text: rgba(241, 245, 249, 0.92);
+        --muted: rgba(203, 213, 225, 0.6);
+        --accent: #4a7298;
+        --live: #bf5b56;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
         font-size: 15px;
       }
       * { box-sizing: border-box; }
@@ -55,8 +55,15 @@
   </head>
   <body>
     <form id="pin-form" class="pin" hidden>
-      <div class="title">Stagecast Remote</div>
-      <p class="label">Enter the PIN shown in Stagecast ▸ Preferences ▸ Remote</p>
+      <div style="display:flex;justify-content:center;margin-bottom:10px;color:#cbd5e1;" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <rect x="2" y="2" width="28" height="28" rx="7" fill="#22262b" stroke="#89a8c4" stroke-opacity="0.35" stroke-width="1.4"/>
+          <rect x="7" y="9" width="18" height="14" rx="2.5" stroke="#cbd5e1" stroke-width="1.7"/>
+          <path d="M11 19.5H21M13 15.5H19" stroke="#89a8c4" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="title">Sanctuary Deck Remote</div>
+      <p class="label">Enter the PIN shown in Sanctuary Deck ▸ Preferences ▸ Remote</p>
       <input id="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="one-time-code" aria-label="PIN" />
       <button type="submit">Connect</button>
       <div id="pin-err" class="err"></div>

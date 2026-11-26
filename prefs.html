@@ -3,13 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Preferences</title>
+    <title>Sanctuary Deck — Preferences</title>
   </head>
   <body>
     <div id="prefs">
       <nav class="prefs-nav seg-vertical" role="tablist" aria-label="Preferences">
+        <div class="prefs-brand" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="1.7" />
+            <path d="M7.5 14.5h9M9.5 10.5h5" stroke="#89a8c4" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span>Sanctuary Deck</span>
+        </div>
         <button role="tab" data-pane="general" aria-selected="true"><span data-icon="type" data-size="15"></span>Text</button>
         <button role="tab" data-pane="displays" aria-selected="false"><span data-icon="monitor" data-size="15"></span>Displays</button>
+        <button role="tab" data-pane="inputs" aria-selected="false"><span data-icon="film" data-size="15"></span>Inputs</button>
+        <button role="tab" data-pane="streaming" aria-selected="false"><span data-icon="zap" data-size="15"></span>Streaming</button>
+        <button role="tab" data-pane="transitions" aria-selected="false"><span data-icon="repeat" data-size="15"></span>Transitions</button>
         <button role="tab" data-pane="audio" aria-selected="false"><span data-icon="music" data-size="15"></span>Audio</button>
         <button role="tab" data-pane="library" aria-selected="false"><span data-icon="layers" data-size="15"></span>Library</button>
         <button role="tab" data-pane="remote" aria-selected="false"><span data-icon="phone" data-size="15"></span>Remote</button>
@@ -46,38 +56,53 @@
         </section>
 
         <!-- ============ displays ============ -->
-        <section id="pane-displays" class="pane" role="tabpanel" hidden>
-          <h1>Displays</h1>
-          <p class="hint">
-            Choose what each screen shows. <b>Audience</b> shows slides, <b>Stage</b> shows the current and next slide with the timer,
-            <b>Stream</b> shows the lower third on the key colour. <b>Key</b> outputs show only the lyrics, for keying in vMix.
-          </p>
-          <div id="outputs" class="outputs"></div>
-          <div class="row">
-            <button id="btn-refresh-outputs" class="btn">Refresh</button>
-            <button id="btn-close-outputs" class="btn">Turn all off</button>
+        <section id="pane-displays" class="pane pane-full" role="tabpanel" aria-label="Displays" hidden>
+          <div id="scfg" class="scfg">
+            <aside class="cfg-side">
+              <div id="cfg-groups" class="scroll"></div>
+              <div id="cfg-add-menu" class="cfg-pop cfg-menu" role="menu" aria-label="Add screen" hidden></div>
+              <footer class="cfg-foot">
+                <div class="cfg-ident-row">
+                  <span>Identify Screens</span>
+                  <label class="cfg-switch" title="Show screen name and resolution badges on active outputs">
+                    <input id="cfg-ident-on" type="checkbox" aria-label="Identify Screens" /><span></span>
+                  </label>
+                </div>
+                <div class="cfg-pat-wrap">
+                  <button id="cfg-pat-btn" class="btn cfg-pat-btn" type="button" aria-haspopup="menu" aria-expanded="false">Test Patterns…</button>
+                  <div id="cfg-pat-menu" class="cfg-pop cfg-pat-menu" role="menu" hidden>
+                    <button type="button" role="menuitem" data-pat="off">Off (Live Output)</button>
+                    <button type="button" role="menuitem" data-pat="grid">Alignment &amp; Safe Area Grid</button>
+                    <button type="button" role="menuitem" data-pat="bars">Broadcast Color Bars</button>
+                    <button type="button" role="menuitem" data-pat="focus">Projector Focus Crosshair</button>
+                  </div>
+                </div>
+                <div class="cfg-foot-meta">
+                  <button id="cfg-all-off" class="cfg-link-btn" type="button">Turn all off</button>
+                  <span class="ndi-legal">NDI® Vizrt</span>
+                </div>
+              </footer>
+            </aside>
+            <div id="cfg-detail" class="cfg-detail scroll"></div>
           </div>
-          <h2>Keying</h2>
-          <div class="key-row">
-            <label for="key-preset">Key colour</label>
-            <select id="key-preset">
-              <option value="#00b140">Green</option>
-              <option value="#0047bb">Blue</option>
-              <option value="custom">Custom…</option>
-            </select>
-            <input id="key-color" type="color" aria-label="Custom key colour" />
+          <!-- Settings every output shares. prefs-outputs.ts moves them into the output tab where they apply. -->
+          <div id="cfg-shared" hidden>
+            <label id="cfg-key" class="cfg-shared">Chroma Key Colour
+              <span class="cfg-keypick">
+                <select id="key-preset">
+                  <option value="#00b140">Broadcast Green (#00b140)</option>
+                  <option value="#0047bb">Broadcast Blue (#0047bb)</option>
+                  <option value="custom">Custom…</option>
+                </select>
+                <input id="key-color" type="color" aria-label="Custom key colour" />
+              </span>
+            </label>
           </div>
-          <p class="hint">
-            Used behind <b>Key (colour)</b> and <b>Stream</b>. In vMix, add the output with Desktop Capture and key it with Colour Key
-            set to this colour. <b>Key (black)</b> is for Luma Key. Pick a colour that isn't used in your lyrics.
-          </p>
-          <h2>Stage display</h2>
-          <div class="key-row">
-            <label for="stage-layout">Layout</label>
-            <select id="stage-layout"></select>
-          </div>
-          <p class="hint">What the band's stage screen shows. Every Stage output uses it, and it changes at once.</p>
-          <h2>Transitions</h2>
+        </section>
+
+        <!-- ============ transitions ============ -->
+        <section id="pane-transitions" class="pane" role="tabpanel" hidden>
+          <h1>Transitions</h1>
           <div class="key-row">
             <label for="transition">Slides and media</label>
             <select id="transition"></select>
@@ -86,28 +111,47 @@
             <label for="transition-secs">Length (seconds)</label>
             <input id="transition-secs" class="trans-secs" aria-label="Transition length in seconds" />
           </div>
-          <p class="hint">How slides, backgrounds, media and Blackout change on the outputs and NDI.</p>
-          <p class="hint">Windowed puts the output in a normal window so you can test on one screen. Press Esc in an output window to close it.</p>
-          <h2>NDI</h2>
-          <label class="check ndi-check"><input id="ndi-on" type="checkbox" /> Send NDI</label>
-          <p class="hint">
-            Sources <b>Stagecast Lyrics</b> and <b>Stagecast Lower Third</b>, 1080p with a transparent background. In vMix, add them
-            with Add Input ▸ NDI; no key is needed.
-          </p>
-          <p id="ndi-status" class="hint"></p>
-          <p class="hint ndi-legal">NDI® is a registered trademark of Vizrt NDI AB.</p>
+          <p class="hint">How slides, backgrounds, media and Blackout change on every output and NDI source.</p>
         </section>
         <!-- ============ audio ============ -->
         <section id="pane-audio" class="pane" role="tabpanel" hidden>
           <h1>Audio</h1>
-          <p class="hint">Walk-in music, slide audio and audio playlist items play through this output, e.g. the interface that feeds the sound desk.</p>
-          <div class="key-row">
-            <label for="audio-device">Output device</label>
-            <select id="audio-device"></select>
-            <button id="audio-refresh" class="btn" type="button">Refresh</button>
+          <p class="hint">Where Sanctuary Deck's sound goes, and the inputs it listens to. Kept on this computer.</p>
+
+          <!-- Output (src/prefs-audio.ts): applied by the backend's audio engine to everything the app plays. -->
+          <h2>Output</h2>
+          <div class="in-fields">
+            <label class="in-field">Device
+              <span class="st-keyrow"><select id="audio-device"></select><button id="audio-refresh" class="btn quiet" type="button" title="Look for devices again">Refresh</button></span>
+            </label>
+            <label class="in-field">Volume
+              <span class="st-keyrow"><input id="au-volume" class="au-range" type="range" min="0" max="100" step="1" /><output id="au-volume-out" class="au-val">100%</output></span>
+            </label>
+            <label class="in-field">Delay
+              <span class="au-num"><input id="au-delay" type="number" min="0" max="2000" step="10" /><span class="faint">ms</span></span>
+            </label>
+            <div class="in-field">
+              <span>Test</span>
+              <span class="st-keyrow"><button id="au-test" class="btn" type="button">Play Test Sound</button><span class="faint au-hint">A short tone through this output, its volume and delay.</span></span>
+            </div>
           </div>
           <p id="audio-note" class="hint"></p>
-          <p class="hint">Video sound (the media layer and video backgrounds) plays through this output too.</p>
+          <p class="hint">
+            Walk-in music, slide audio and video sound all play here, e.g. the interface that feeds the sound desk. Delay holds the sound
+            back to line it up with a projector or LED wall that shows the picture late: start around 80 ms and adjust by ear.
+          </p>
+
+          <!-- Inputs (src/prefs-audio.ts): gain and delay per input, used by the live stream. -->
+          <h2>Inputs</h2>
+          <div class="in-fields au-inputs">
+            <div class="au-row au-head"><span>Input</span><span>Level</span><span>Gain</span><span>Delay</span></div>
+            <div id="au-inputs"></div>
+          </div>
+          <p id="au-in-note" class="hint"></p>
+          <p class="hint">
+            The live stream takes its sound from the input chosen in Streaming, with the gain and delay set here. Delay lines the sound up
+            with a camera that arrives late, often 100–200 ms through a capture card.
+          </p>
         </section>
 
         <!-- ============ shared library folder ============ -->
@@ -115,7 +159,7 @@
           <h1>Shared Library</h1>
           <p class="hint">
             Share songs, services and the text look with the rest of the team. Put a folder in Google Drive, Dropbox or OneDrive
-            (or on a shared drive), then choose the same folder on every computer. Stagecast picks up other people's changes within
+            (or on a shared drive), then choose the same folder on every computer. Sanctuary Deck picks up other people's changes within
             a few seconds.
           </p>
           <div class="key-row">
@@ -132,7 +176,7 @@
           <h2>Media folder</h2>
           <p class="hint">
             Pictures, videos and audio are too big for the shared library, so they live in a team folder instead, e.g.
-            <b>Stagecast Media</b> in Google Drive. Choose that folder on every computer. Anything you import is copied
+            <b>Sanctuary Media</b> in Google Drive. Choose that folder on every computer. Anything you import is copied
             into it, and a song from another computer finds its pictures there by file name.
           </p>
           <div class="key-row">
@@ -147,8 +191,72 @@
           </div>
 
           <h2>Good to know</h2>
-          <p class="hint">If two people change the same song at the same time, both versions are kept and Stagecast asks which to use. Nothing is overwritten silently.</p>
+          <p class="hint">If two people change the same song at the same time, both versions are kept and Sanctuary Deck asks which to use. Nothing is overwritten silently.</p>
           <p class="hint">With Google Drive for Desktop, set the booth computer to <b>Mirror files</b> so the library is always on its disk.</p>
+        </section>
+
+        <!-- ============ video inputs (src/prefs-inputs.ts) ============ -->
+        <section id="pane-inputs" class="pane" role="tabpanel" hidden>
+          <h1>Inputs</h1>
+          <p class="hint">Cameras and capture cards that can go live behind the slides. Each one you add here appears in the media bin under Video Inputs.</p>
+          <div class="in-box">
+            <ul id="in-list" class="in-list" role="listbox" aria-label="Video inputs"></ul>
+            <div class="in-tools">
+              <button id="in-add" class="btn icon quiet" type="button" title="Add a video input" aria-label="Add a video input"><span data-icon="plus" data-size="13"></span></button>
+              <button id="in-del" class="btn icon quiet" type="button" title="Remove this video input" aria-label="Remove this video input"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+            </div>
+          </div>
+          <div id="in-detail" class="in-detail">
+            <div class="in-preview"><div id="in-video" class="in-video"></div></div>
+            <div class="in-fields">
+              <label class="in-field">Name <input id="in-name" spellcheck="false" autocomplete="off" /></label>
+              <label class="in-field">Device <select id="in-device"></select></label>
+            </div>
+            <p id="in-note" class="hint"></p>
+          </div>
+        </section>
+
+        <!-- ============ live stream (src/prefs-streaming.ts) ============ -->
+        <section id="pane-streaming" class="pane" role="tabpanel" hidden>
+          <h1>Streaming</h1>
+          <p class="hint">Send the service live to YouTube, Facebook or any RTMP server. Go live with the Stream button in the toolbar.</p>
+          <!-- Setup guide (src/prefs-streaming.ts renderGuide): shown while something is missing, step by step. -->
+          <div id="st-guide" class="setup-guide" hidden>
+            <ol id="st-steps" class="sg-steps"></ol>
+            <p id="st-guide-text" class="sg-text"></p>
+            <div class="sg-actions">
+              <button id="st-guide-link" class="btn" type="button" hidden></button>
+              <button id="st-guide-copy" class="btn" type="button" hidden>Copy command</button>
+              <button id="st-guide-recheck" class="btn" type="button" hidden>Check again</button>
+              <button id="st-go" class="btn primary" type="button" hidden>Start Stream</button>
+            </div>
+          </div>
+          <div class="in-fields">
+            <label class="in-field">Service
+              <select id="st-service"></select>
+            </label>
+            <label class="in-field">Server <input id="st-server" spellcheck="false" autocomplete="off" placeholder="rtmp://…" /></label>
+            <label class="in-field">Stream key
+              <span class="st-keyrow">
+                <input id="st-key" type="password" spellcheck="false" autocomplete="off" placeholder="From the service's live dashboard" />
+                <button id="st-key-show" class="btn quiet" type="button" aria-pressed="false">Show</button>
+              </span>
+            </label>
+          </div>
+          <div class="in-fields">
+            <label class="in-field">Shows <select id="st-source"></select></label>
+            <label class="in-field">Size <select id="st-size"></select></label>
+            <label class="in-field">Bitrate
+              <span class="st-keyrow"><input id="st-bitrate" type="number" min="500" max="20000" step="250" /><span class="faint">kbit/s</span></span>
+            </label>
+            <label class="in-field">Sound <select id="st-audio"></select></label>
+          </div>
+          <p class="hint">Sound comes from the input you choose, such as the sound desk's feed into an audio interface; set its gain and delay in Audio. Walk-in music and video sound reach the stream through the desk if it plays them.</p>
+          <div class="in-fields">
+            <label class="in-field">FFmpeg <input id="st-ffmpeg" spellcheck="false" autocomplete="off" placeholder="Found automatically" /></label>
+          </div>
+          <p id="st-ffmpeg-note" class="hint"></p>
+          <p class="hint">The stream key is kept on this computer only.</p>
         </section>
 
         <!-- ============ phone remote ============ -->

@@ -3,7 +3,7 @@ import { type Theme } from "../shared/types";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { refreshOutputs, openPrefs, renderStack } from "./show-view";
+import { refreshOutputs, openLayout, openPrefs, renderStack } from "./show-view";
 import { $, PPTX_EXT, TEXT_EXT } from "./dom";
 import { openEditor, editSelected, refreshEditor } from "./editor/split";
 import { addSection, removeItem } from "./playlist";
@@ -15,10 +15,13 @@ import { ui, openKeys, lib, persist } from "./state";
 import { next, prev, toggleBlackout, toggleClear, clearAll } from "./navigation";
 import { menuUndo } from "./editor/undo";
 import { push } from "./frame";
+import { allOutputsOff } from "./outputs";
 
 // ---------------------------------------------------------------- menu bar, drop and paste
 
 async function closeOutputs(): Promise<void> {
+  // Outputs from the list are switched off (so they don't come back); anything else is closed.
+  allOutputsOff();
   await invoke("close_all_outputs");
   window.setTimeout(() => void refreshOutputs(), 250);
 }
@@ -57,6 +60,7 @@ const MENU: Record<string, () => void> = {
   clear_text: toggleClear,
   clear_all: clearAll,
   displays: () => openPrefs("displays"),
+  layout: () => openLayout(),
   remote: () => openPrefs("remote"),
   audio_prefs: () => openPrefs("audio"),
   macros: () => openMacros(),
@@ -65,7 +69,7 @@ const MENU: Record<string, () => void> = {
   undo: () => menuUndo(false),
   redo: () => menuUndo(true),
 };
-const ALWAYS = new Set(["prefs", "displays", "zoom_in", "zoom_out", "undo", "redo"]);
+const ALWAYS = new Set(["prefs", "displays", "layout", "zoom_in", "zoom_out", "undo", "redo"]);
 
 /** Wires this module's controls. Called once from main.ts, in the original order. */
 export function initMenu(): void {

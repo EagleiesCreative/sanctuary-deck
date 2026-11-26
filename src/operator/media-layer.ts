@@ -119,6 +119,18 @@ export function showMedia(item: Pick<MediaItem, "id" | "kind" | "path" | "name" 
   startSound(at);
 }
 
+/** Puts a camera or capture card on the media layer, live, under the slides. */
+export function showCamera(deviceId: string, label: string): void {
+  if (mediaLayer.view?.kind === "camera" && mediaLayer.view.path === deviceId) return;
+  rememberPosition();
+  stopSound(300);
+  mediaLayer.name = label;
+  mediaLayer.itemId = "";
+  mediaLayer.duration = 0;
+  mediaLayer.view = { kind: "camera", path: deviceId, label };
+  push();
+}
+
 /** Takes the media layer off (fading out), remembering a video's place. */
 export function clearMedia(): void {
   if (!mediaLayer.view) return;

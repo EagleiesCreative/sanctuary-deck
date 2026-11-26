@@ -4,8 +4,9 @@ import { type Theme, type Background, type Song, DEFAULT_BG, type Slide, LYRICS_
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { curSlide, edText, ed, clone, renderStrip, renderCanvas, MAIN, placeCaretAtEnd, edLyrics, blankSlide, type EdMode, cleanText, extraBox, scopeSlides, snapshotEditor } from "./editor";
 import { remember, hist } from "./undo";
-import { toast, $, plural, IMAGE_EXT, VIDEO_EXT } from "../dom";
-import { slideCard, renderPlaylist, renderStack } from "../show-view";
+import { renderReflowPreview, focusRow } from "./reflow";
+import { toast, $, IMAGE_EXT, VIDEO_EXT } from "../dom";
+import { renderPlaylist, renderStack } from "../show-view";
 import { renderFormat, closeFontPop } from "./fonts";
 import { setModeTabs } from "../tabs";
 import { pst } from "./presets";
@@ -59,10 +60,8 @@ export function mergeNext(): void {
   selectSlide(ed.cur);
 }
 
-export function renderReflowPreview(): void {
-  $("ed-count").textContent = plural(ed.draft.slides.length, "slide");
-  $("ed-slides").innerHTML = ed.draft.slides.map((sl, i) => slideCard(ed.draft, sl, i, {})).join("");
-}
+// The Reflow tab lives in reflow.ts; callers keep importing it from here.
+export { renderReflowPreview } from "./reflow";
 
 /** Redraws whichever editor view is showing. */
 export function refreshEditor(): void {
@@ -207,7 +206,10 @@ export function openEditor(song: Song | null, init?: { title?: string; lyrics?: 
   setEdView(mode);
   ed.editorSnapshot = snapshotEditor();
 
-  if (mode === "reflow") (song ? $<HTMLInputElement>("ed-lines") : edLyrics).focus();
+  if (mode === "reflow") {
+    if (song) $<HTMLInputElement>("ed-lines").focus();
+    else focusRow(0);
+  }
   else if (!song && !init) $<HTMLInputElement>("ed-title").focus();
   else placeCaretAtEnd(edText);
 }
@@ -224,7 +226,7 @@ function closeEditor(): void {
 
 export async function cancelEditor(): Promise<boolean> {
   if (ed.edView === "reflow") lyricsToDraft();
-  if (snapshotEditor() !== ed.editorSnapshot && !(await ask("Discard your changes?", { title: "Stagecast", kind: "warning" }))) return false;
+  if (snapshotEditor() !== ed.editorSnapshot && !(await ask("Discard your changes?", { title: "Sanctuary Deck", kind: "warning" }))) return false;
   closeEditor();
   return true;
 }
@@ -297,8 +299,12 @@ export function saveEditor(): void {
 
 export async function deleteEditing(): Promise<void> {
   if (!ed.editing) return;
-  const song = ed.editing;
-  if (!(await ask(`Delete “${song.title}”? It will also leave the playlist.`, { title: "Delete presentation", kind: "warning" }))) return;
+  if (await deleteSong(ed.editing)) closeEditor();
+}
+
+/** Deletes a presentation from the library and every playlist, after asking. Returns whether it did. */
+export async function deleteSong(song: Song): Promise<boolean> {
+  if (!(await ask(`Delete “${song.title}”? It will also leave the playlist.`, { title: "Delete presentation", kind: "warning" }))) return false;
   const liveId = liveItems()[live.item]?.id;
   lib.songs = lib.songs.filter((s) => s.id !== song.id);
   // It leaves every service, edited in place so `lib.playlist` stays the shown service's list.
@@ -314,11 +320,11 @@ export async function deleteEditing(): Promise<void> {
   ui.selected = Math.min(ui.selected, lib.playlist.length - 1);
   if (ui.librarySel === song.id) ui.librarySel = "";
   persist();
-  closeEditor();
   renderLibrary();
   renderPlaylist();
   renderStack();
   push();
+  return true;
 }
 
 export function editSelected(mode: EdMode = "edit"): void {

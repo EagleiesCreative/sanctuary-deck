@@ -218,7 +218,7 @@ export async function loadLibrary(): Promise<{ lib: Library; notice?: string }> 
     const lib = parseSaved(loaded.json);
     if (!lib) {
       savingDisabled = true;
-      return { lib: seed(), notice: "The library file isn't a Stagecast library. Changes will not be saved until this is fixed." };
+      return { lib: seed(), notice: "The library file isn't a Sanctuary Deck library. Changes will not be saved until this is fixed." };
     }
     return { lib, notice: loaded.recoveredFrom ? `Your library was damaged; recovered it from backup ${loaded.recoveredFrom}` : undefined };
   }

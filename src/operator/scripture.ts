@@ -108,6 +108,25 @@ function addScripture(goLiveNow: boolean): void {
   else toast(`Added ${song.title} to the playlist`);
 }
 
+/** Shows a passage (a search hit's reference), then adds it to the playlist and maybe puts it live. */
+export async function addPassage(ref: string, goLiveNow: boolean): Promise<void> {
+  scInput.value = ref;
+  await updateScripture();
+  addScripture(goLiveNow);
+}
+
+/** The passage on show, as plain text with its reference, or "" when none is. */
+export function passageText(): string {
+  if (!pendingRef) return "";
+  return `${refVerses(pendingRef).map((v) => `${v.n} ${v.text}`).join("\n")}\n${refLabel(pendingRef)}${bible ? ` ${bible.abbr}` : ""}`;
+}
+
+/** Whether a passage is on show (so it can be added). */
+export const hasPassage = (): boolean => !!pendingRef;
+
+/** Adds the passage on show to the playlist, and maybe puts it live. */
+export const addShownPassage = (goLiveNow: boolean): void => addScripture(goLiveNow);
+
 let scTimer = 0;
 
 /** Wires this module's controls. Called once from main.ts, in the original order. */

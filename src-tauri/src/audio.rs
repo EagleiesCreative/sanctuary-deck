@@ -6,19 +6,27 @@
 //! - **Music**: walk-in playlists. The operator window picks the next track when one ends.
 //! - **Cue**: audio attached to a slide, or an audio item in the playlist.
 //!
+//! Everything passes through one output stage on its way to the device: the output volume and
+//! the output delay (Preferences ▸ Audio), which holds the sound back to line it up with a
+//! projector or LED wall that shows the picture late.
+//!
 //! One engine thread owns the device stream and both players (the stream must stay alive while
 //! anything plays, and it isn't `Send` on every platform). Everything else talks to it through a
 //! channel of commands. Like NDI, the engine outlives the operator window.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rodio::cpal::traits::HostTrait;
-use rodio::{Decoder, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Source};
+use rodio::mixer::{Mixer, MixerSource};
+use rodio::source::SineWave;
+use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Sample, SampleRate, Source};
 use serde::Serialize;
 
 /// Audio files, plus video files whose sound track plays alongside a live video background.
@@ -28,6 +36,11 @@ pub const AUDIO_EXT: [&str; 9] = [
 /// How often fades step and finished tracks are noticed.
 const TICK: Duration = Duration::from_millis(20);
 const END_CHECK: Duration = Duration::from_millis(250);
+/// The longest output delay.
+pub const MAX_DELAY_MS: u32 = 2000;
+/// Output delay in ms and output volume (f32 bits; 1.0 = as recorded), read by the output stage.
+static OUT_DELAY_MS: AtomicU32 = AtomicU32::new(0);
+static OUT_GAIN: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
@@ -122,6 +135,8 @@ enum Cmd {
     /// Blackout on or off: fades cue and media to silence and back.
     Mute(bool, u64),
     Status(Sender<Status>),
+    /// A short tone through the output stage, to check the device, volume and delay.
+    TestTone,
     /// From the device stream's error callback.
     StreamLost,
 }
@@ -190,6 +205,25 @@ pub fn devices() -> Result<Vec<DeviceInfo>, String> {
     Ok(out)
 }
 
+/// Input devices (microphones, audio interfaces, capture cards' sound), the system default first.
+/// The live stream records one of these (stream.rs).
+pub fn input_devices() -> Result<Vec<DeviceInfo>, String> {
+    let host = rodio::cpal::default_host();
+    let default_name = host.default_input_device().and_then(|d| device_name(&d));
+    let mut out: Vec<DeviceInfo> = host
+        .input_devices()
+        .map_err(|e| format!("could not list audio inputs: {e}"))?
+        .filter_map(|d| device_name(&d))
+        .map(|name| DeviceInfo {
+            is_default: Some(&name) == default_name.as_ref(),
+            name,
+        })
+        .collect();
+    out.sort_by_key(|d| !d.is_default);
+    out.dedup_by(|a, b| a.name == b.name);
+    Ok(out)
+}
+
 pub fn set_device(name: Option<String>) -> Result<Status, String> {
     ask(|tx| Cmd::SetDevice(name, tx))
 }
@@ -227,6 +261,77 @@ pub fn status() -> Result<Status, String> {
     ask(Cmd::Status)
 }
 
+/// Sets the output delay and volume (0–2; 1 = as recorded). Applies at once to everything playing.
+pub fn set_output(delay_ms: u32, volume: f32) {
+    OUT_DELAY_MS.store(delay_ms.min(MAX_DELAY_MS), Ordering::Relaxed);
+    OUT_GAIN.store(volume.clamp(0.0, 2.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn test_tone() -> Result<(), String> {
+    send(Cmd::TestTone)
+}
+
+/// How many samples (all channels) a delay is.
+pub fn delay_samples(delay_ms: u32, rate: u32, channels: u16) -> usize {
+    (delay_ms.min(MAX_DELAY_MS) as u64 * rate as u64 / 1000) as usize * channels as usize
+}
+
+/// The output stage: everything the app plays, at the output volume and held back by the output
+/// delay. It never ends (silence while nothing plays), so it stays on the device's mixer.
+struct OutputStage {
+    inner: MixerSource,
+    buf: VecDeque<Sample>,
+    channels: ChannelCount,
+    rate: SampleRate,
+    /// Position in the current frame (one sample per channel).
+    pos: u16,
+}
+
+impl OutputStage {
+    fn new(inner: MixerSource) -> OutputStage {
+        OutputStage { channels: inner.channels(), rate: inner.sample_rate(), inner, buf: VecDeque::new(), pos: 0 }
+    }
+}
+
+impl Iterator for OutputStage {
+    type Item = Sample;
+    fn next(&mut self) -> Option<Sample> {
+        let ch = self.channels.get();
+        if self.pos == 0 {
+            // Between frames: lengthen or shorten the delay to what's set (a short gap or skip).
+            let want = delay_samples(OUT_DELAY_MS.load(Ordering::Relaxed), self.rate.get(), ch);
+            if self.buf.len() < want {
+                self.buf.resize(want, 0.0);
+            } else if self.buf.len() > want {
+                self.buf.drain(..self.buf.len() - want);
+            }
+        }
+        self.pos = (self.pos + 1) % ch;
+        let gain = f32::from_bits(OUT_GAIN.load(Ordering::Relaxed));
+        let s = self.inner.next().unwrap_or(0.0) * gain as Sample;
+        if self.buf.is_empty() {
+            return Some(s);
+        }
+        self.buf.push_back(s);
+        self.buf.pop_front()
+    }
+}
+
+impl Source for OutputStage {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.rate
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
 // ---------------------------------------------------------------- pure helpers
 
 /// Volume `elapsed` into a fade from `from` to `to` lasting `total`.
@@ -257,7 +362,7 @@ pub fn check_path(path: &str) -> Result<(), String> {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     if !AUDIO_EXT.contains(&ext.as_str()) {
-        return Err(format!("not an audio file Stagecast can play: {path}"));
+        return Err(format!("not an audio file Sanctuary Deck can play: {path}"));
     }
     if !p.is_file() {
         return Err(format!("audio file not found: {path}"));
@@ -331,6 +436,8 @@ struct Resume {
 struct Engine {
     me: Sender<Cmd>,
     sink: Option<MixerDeviceSink>,
+    /// Where the players connect: the output stage's input.
+    mix: Option<Mixer>,
     /// The device the user chose (`None` = system default).
     wanted: Option<String>,
     /// The device actually open.
@@ -345,6 +452,7 @@ impl Engine {
         Engine {
             me,
             sink: None,
+            mix: None,
             wanted: None,
             device: None,
             note: None,
@@ -431,6 +539,17 @@ impl Engine {
             Cmd::Status(reply) => {
                 let _ = reply.send(self.status());
             }
+            Cmd::TestTone => {
+                if let Err(e) = self.ensure_sink() {
+                    eprintln!("audio: {e}");
+                } else if let Some(mix) = &self.mix {
+                    let tone = SineWave::new(660.0)
+                        .take_duration(Duration::from_millis(700))
+                        .fade_in(Duration::from_millis(15))
+                        .amplify(0.2);
+                    mix.add(tone);
+                }
+            }
             Cmd::StreamLost => {
                 let lost = self
                     .device
@@ -512,6 +631,10 @@ impl Engine {
             .open_sink_or_fallback()
             .map_err(|e| format!("could not open the audio device: {e}"))?;
         sink.log_on_drop(false);
+        let cfg = sink.config();
+        let (mix, stage) = rodio::mixer::mixer(cfg.channel_count(), cfg.sample_rate());
+        sink.mixer().add(OutputStage::new(stage));
+        self.mix = Some(mix);
         self.sink = Some(sink);
         self.device = name;
         self.note = note;
@@ -542,6 +665,7 @@ impl Engine {
             t.clear();
         }
         self.sink = None;
+        self.mix = None;
         if let Err(e) = self.ensure_sink() {
             eprintln!("audio: {e}");
             return;
@@ -570,7 +694,7 @@ impl Engine {
 
     fn play(&mut self, ch: Channel, args: PlayArgs) -> Result<(), String> {
         self.ensure_sink()?;
-        let Some(sink) = &self.sink else {
+        let Some(mix) = &self.mix else {
             return Err("no audio device".into());
         };
         let file =
@@ -586,7 +710,7 @@ impl Engine {
             .with_byte_len(len)
             .with_seekable(true)
             .with_hint(&hint);
-        let player = Player::connect_new(sink.mixer());
+        let player = Player::connect_new(mix);
         let volume = args.volume.clamp(0.0, 1.0);
         let heard = self.heard(ch, volume);
         let fade_in = Duration::from_millis(args.fade_in_ms);
@@ -679,6 +803,21 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_stage_holds_sound_back() {
+        assert_eq!(delay_samples(100, 48_000, 2), 9_600);
+        assert_eq!(delay_samples(10_000, 48_000, 1), 96_000, "capped at the longest delay");
+        let (mix, src) = rodio::mixer::mixer(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap());
+        mix.add(rodio::buffer::SamplesBuffer::new(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap(), vec![1.0; 20]));
+        let mut stage = OutputStage::new(src);
+        OUT_DELAY_MS.store(10, Ordering::Relaxed);
+        let first: Vec<Sample> = (&mut stage).take(10).collect();
+        let next: Vec<Sample> = (&mut stage).take(10).collect();
+        OUT_DELAY_MS.store(0, Ordering::Relaxed);
+        assert!(first.iter().all(|&s| s == 0.0), "10 ms of silence first: {first:?}");
+        assert!(next.iter().all(|&s| s == 1.0), "then the sound: {next:?}");
+    }
 
     #[test]
     fn fade_goes_from_start_to_end() {

@@ -255,7 +255,7 @@ fn prepare(root: &Path) -> Result<(), String> {
             .unwrap_or(FORMAT);
         if format > FORMAT {
             return Err(format!(
-                "this folder has a library from a newer Stagecast (format {format}); update Stagecast to use it"
+                "this folder has a library from a newer Sanctuary Deck (format {format}); update Sanctuary Deck to use it"
             ));
         }
     } else {
@@ -803,7 +803,7 @@ mod tests {
         assert!(
             open(&t.0, &mut Known::new())
                 .unwrap_err()
-                .contains("newer Stagecast")
+                .contains("newer Sanctuary Deck")
         );
     }
 

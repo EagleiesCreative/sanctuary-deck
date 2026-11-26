@@ -11,11 +11,13 @@ import { listen } from "@tauri-apps/api/event";
 import { $, PPTX_EXT, TEXT_EXT, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, delegate, fileTitle, toast } from "./dom";
 import { type EdMode, ed, addBox, deleteBox, curSlide, selectBox, boxFrame, setBoxFrame, boxRefs, boxTheme, renderStrip, placeCaretAtEnd, fontSearch, fitCanvas, blankSlide, clone, scopeSlides, edLyrics, MAIN } from "./editor/editor";
 import { ui, lib, persist, songOf, openKeys, itemSong } from "./state";
+import { initReflow } from "./editor/reflow";
+import { initObjects, showFrameNumbers } from "./editor/objects";
 import { cancelEditor, editSelected, setEdView, openEditor, saveEditor, deleteEditing, refreshEditor, selectSlide, splitSlide, mergeNext, applyStyle, applyBg, pickBackground, lyricsToDraft, renderReflowPreview, insertTag } from "./editor/split";
-import { setModeTabs, setItab } from "./tabs";
+import { setBin, setModeTabs, setItab } from "./tabs";
 import { pickAndImport, importClipboard, pasteImage } from "./import-dialog";
 import { openPrefs, selectItem, renderPlaylist, refreshOutputs, renderStack } from "./show-view";
-import { initOutputToggles } from "./output-toggle";
+import { initOutputs } from "./outputs";
 import { moveItem, removeItem, addFromLibrary } from "./playlist";
 import { clearMedia } from "./media-layer";
 import { goLive, next, prev, toggleBlackout, toggleClear, clearAll, clearSlide, clearProps } from "./navigation";
@@ -24,7 +26,8 @@ import { importMedia } from "./media";
 import { remember, burst, hist, redoEdit, undoEdit } from "./editor/undo";
 import { renderFormat, openFontPop, closeFontPop, fp, renderFontList, fontMatches, chooseFont } from "./editor/fonts";
 import { toggleStyle, applyPreset, pst, renderPresets, deletePreset, saveNewPreset, updateActivePreset } from "./editor/presets";
-import { push } from "./frame";
+import { push, initPreviewPicker } from "./frame";
+import { initStream } from "./stream";
 import { intoMediaFolderOne } from "./media-folder";
 
 // slide size
@@ -52,7 +55,7 @@ const endDrag = (): void => {
   } else {
     // A click on a box's empty area starts typing in it.
     const ref = boxRefs.find((r) => r.id === id);
-    if (ref) placeCaretAtEnd(ref.text);
+    if (ref?.text) placeCaretAtEnd(ref.text);
   }
 };
 const prName = $<HTMLInputElement>("pr-name");
@@ -88,7 +91,9 @@ export function initWiring(): void {
 
   // toolbar
   $("btn-sidebar").addEventListener("click", () => $("app").classList.toggle("no-sidebar"));
-  document.querySelectorAll<HTMLElement>("[data-mode]").forEach((b) =>
+  $("bin-up").addEventListener("click", () => $("app").classList.toggle("no-sidebar"));
+  initInspectorResize();
+  document.querySelectorAll<HTMLElement>(".toolbar [data-mode]").forEach((b) =>
     b.addEventListener("click", async () => {
       const mode = b.dataset.mode as "show" | EdMode;
       if (mode === "show") {
@@ -97,6 +102,11 @@ export function initWiring(): void {
       else setEdView(mode);
     }),
   );
+  $("tb-search").addEventListener("click", () => {
+    setBin("songs");
+    $("search").focus();
+  });
+  $("tb-bible").addEventListener("click", () => setBin("scripture"));
   $("tb-timers").addEventListener("click", () => setItab("timers"));
   $("tb-messages").addEventListener("click", () => {
     setItab("messages");
@@ -108,7 +118,9 @@ export function initWiring(): void {
     $("lt-text").focus();
   });
   $("tb-import").addEventListener("click", () => void pickAndImport("PowerPoint, text, images, video and audio", [...PPTX_EXT, ...TEXT_EXT, ...IMAGE_EXT, ...VIDEO_EXT, ...AUDIO_EXT]));
-  initOutputToggles();
+  initOutputs();
+  initStream();
+  initPreviewPicker();
   $("btn-prefs").addEventListener("click", () => openPrefs("general"));
   // sidebar playlist
   delegate($("playlist"), "click", (act, el, ev) => {
@@ -235,6 +247,7 @@ export function initWiring(): void {
   $<HTMLInputElement>("ed-author").addEventListener("input", (e) => (ed.draft.author = (e.target as HTMLInputElement).value));
   // Edit view: text boxes (typing is wired per box in buildCanvasBoxes)
   $("bx-add").addEventListener("click", addBox);
+  initObjects();
   $("bx-del").addEventListener("click", deleteBox);
   $("bx-reset").addEventListener("click", () => {
     const sl = curSlide();
@@ -249,7 +262,7 @@ export function initWiring(): void {
     if (!boxEl || e.button !== 0) return;
     const handle = target.closest<HTMLElement>("[data-handle]");
     const id = boxEl.dataset.box!;
-    if (!handle && target.closest(".ed-text")) {
+    if (!handle && target.closest(".ed-text") && document.activeElement === target.closest(".ed-text")) {
       // Pressing on the words edits them (and makes this the box the format panel changes).
       if (ed.selBox !== id) selectBox(id, false);
       return;
@@ -297,6 +310,19 @@ export function initWiring(): void {
         f.y = ny;
       }
       if (drag.mode.includes("s")) f.h = Math.min(100 - f.y, Math.max(MIN, f.h + dy));
+      // Keep the shape (lock in the Shape panel, or Shift): the height follows the width, in screen terms.
+      if ((ed.lockAspect || e.shiftKey) && drag.fr0.w > 0 && drag.fr0.h > 0) {
+        const ratio = drag.fr0.h / drag.fr0.w;
+        if (drag.mode === "n" || drag.mode === "s") {
+          const nw = f.h / ratio;
+          if (drag.mode === "n" || drag.mode === "s") f.x = drag.fr0.x + (drag.fr0.w - nw) / 2;
+          f.w = nw;
+        } else {
+          const nh = f.w * ratio;
+          if (drag.mode.includes("n")) f.y = drag.fr0.y + drag.fr0.h - nh;
+          f.h = nh;
+        }
+      }
     }
     const r1 = (n: number): number => Math.round(n * 10) / 10;
     const fr: BoxFrame = { x: r1(f.x), y: r1(f.y), w: r1(f.w), h: r1(f.h) };
@@ -304,8 +330,9 @@ export function initWiring(): void {
     const ref = boxRefs.find((r) => r.id === drag!.id);
     if (ref) {
       placeFrame(ref.el, fr);
-      fit(ref.el, ref.text, boxTheme(ref.id).size);
+      if (ref.text) fit(ref.el, ref.text, boxTheme(ref.id).size);
     }
+    showFrameNumbers(fr);
     $("guide-v").hidden = !snapV;
     $("guide-h").hidden = !snapH;
   });
@@ -548,10 +575,7 @@ export function initWiring(): void {
   });
   $("pr-update").addEventListener("click", updateActivePreset);
   // Reflow view
-  edLyrics.addEventListener("input", () => {
-    lyricsToDraft();
-    renderReflowPreview();
-  });
+  initReflow();
   document.querySelectorAll<HTMLElement>(".tag[data-tag]").forEach((b) => b.addEventListener("click", () => insertTag(b.dataset.tag!)));
   $("ed-reflow").addEventListener("click", () => {
     edLyrics.value = reflowLyrics(edLyrics.value, Number($<HTMLInputElement>("ed-lines").value) || 2);
@@ -673,4 +697,152 @@ export function initWiring(): void {
     else if (c.cmd === "go") goLive(c.item, c.slide);
   });
   window.addEventListener("focus", () => void refreshOutputs());
+}
+
+// ---------------------------------------------------------------- right column size
+
+const INSP_STORAGE = "stagecast.inspectorWidth";
+const LIVE_STORAGE = "stagecast.previewHeight";
+const INSP_DEFAULT = 312;
+/** Narrow enough for small screens, wide enough that the countdown row still fits. */
+const INSP_MIN = 300;
+const INSP_MAX = 560;
+/** The slides in the middle always keep at least this much room. */
+const CENTRE_MIN = 560;
+/** Room the tabs and panels below the preview always keep. */
+const PANELS_MIN = 220;
+
+/** The widths and heights asked for; what's shown is these, limited to what fits the window now. */
+let wantWidth = INSP_DEFAULT;
+let wantLive = 0; // 0 = just the preview's own height
+
+function readNum(key: string): number {
+  try {
+    return Number(localStorage.getItem(key)) || 0;
+  } catch {
+    return 0;
+  }
+}
+function saveNum(key: string, n: number): void {
+  try {
+    localStorage.setItem(key, String(n));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function maxInspector(): number {
+  const side = $("app").classList.contains("no-sidebar") || $("app").classList.contains("editing") ? 0 : 232;
+  return Math.max(INSP_MIN, Math.min(INSP_MAX, window.innerWidth - side - CENTRE_MIN));
+}
+
+/** Applies the column width and the preview height, each kept within what fits. */
+function layoutInspector(): void {
+  const w = Math.round(Math.min(maxInspector(), Math.max(INSP_MIN, wantWidth)));
+  $("app").style.setProperty("--insp-w", `${w}px`);
+  const grip = $("insp-resize");
+  grip.setAttribute("aria-valuemin", String(INSP_MIN));
+  grip.setAttribute("aria-valuemax", String(maxInspector()));
+  grip.setAttribute("aria-valuenow", String(w));
+  // The preview always fills the column's width at 16:9. The line below it only adds room around
+  // it (the picture stays centred, the Clear strip grows), up to what the panels can spare.
+  const natural = Math.floor(((w - 24 - 32) * 9) / 16);
+  const room = window.innerHeight - 68 - 24 - 40 - PANELS_MIN;
+  const maxLive = Math.max(natural, room);
+  const h = Math.round(Math.min(maxLive, Math.max(natural, wantLive)));
+  const area = $("live-area");
+  const split = $("insp-split");
+  split.setAttribute("aria-valuemin", String(natural));
+  split.setAttribute("aria-valuemax", String(maxLive));
+  split.setAttribute("aria-valuenow", String(h));
+  area.classList.toggle("sized", h > natural);
+  area.style.setProperty("--live-h", `${h}px`);
+}
+
+/** Pointer drag on a grip: calls `at` with each position, then `done` once let go. */
+function dragGrip(grip: HTMLElement, e: PointerEvent, at: (ev: PointerEvent) => void, done: () => void): void {
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  grip.classList.add("dragging");
+  const move = (ev: PointerEvent): void => at(ev);
+  const up = (ev: PointerEvent): void => {
+    at(ev);
+    grip.classList.remove("dragging");
+    grip.removeEventListener("pointermove", move);
+    grip.removeEventListener("pointerup", up);
+    done();
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("pointerup", up);
+}
+
+/**
+ * Drag the right column's left edge to make it wider or narrower, and the line above the panel
+ * tabs to give the preview area or the panels more room. Arrow keys work on both; double-click resets.
+ */
+function initInspectorResize(): void {
+  wantWidth = readNum(INSP_STORAGE) || INSP_DEFAULT;
+  wantLive = readNum(LIVE_STORAGE);
+  const edge = $("insp-resize");
+  const split = $("insp-split");
+  // Widening past the limit and letting go keeps what was shown, not what was asked for.
+  const shownWidth = (): number => Number(edge.getAttribute("aria-valuenow")) || INSP_DEFAULT;
+  const shownLive = (): number => Number(split.getAttribute("aria-valuenow")) || 0;
+  edge.addEventListener("pointerdown", (e) =>
+    dragGrip(
+      edge,
+      e,
+      (ev) => {
+        wantWidth = window.innerWidth - ev.clientX;
+        layoutInspector();
+      },
+      () => {
+        wantWidth = shownWidth();
+        saveNum(INSP_STORAGE, wantWidth);
+      },
+    ),
+  );
+  edge.addEventListener("dblclick", () => {
+    wantWidth = INSP_DEFAULT;
+    saveNum(INSP_STORAGE, wantWidth);
+    layoutInspector();
+  });
+  edge.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    wantWidth = shownWidth() + (e.key === "ArrowLeft" ? 16 : -16);
+    layoutInspector();
+    wantWidth = shownWidth();
+    saveNum(INSP_STORAGE, wantWidth);
+  });
+  split.addEventListener("pointerdown", (e) => {
+    const top = $("live-area").getBoundingClientRect().top;
+    dragGrip(
+      split,
+      e,
+      (ev) => {
+        wantLive = ev.clientY - top - 8;
+        layoutInspector();
+      },
+      () => {
+        wantLive = shownLive();
+        saveNum(LIVE_STORAGE, wantLive);
+      },
+    );
+  });
+  split.addEventListener("dblclick", () => {
+    wantLive = 0;
+    saveNum(LIVE_STORAGE, 0);
+    layoutInspector();
+  });
+  split.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    wantLive = shownLive() + (e.key === "ArrowDown" ? 12 : -12);
+    layoutInspector();
+    wantLive = shownLive();
+    saveNum(LIVE_STORAGE, wantLive);
+  });
+  window.addEventListener("resize", layoutInspector);
+  // Hiding the sidebar or opening the editor changes the room in the middle.
+  new MutationObserver(layoutInspector).observe($("app"), { attributes: true, attributeFilter: ["class"] });
+  layoutInspector();
 }
