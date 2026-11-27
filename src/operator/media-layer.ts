@@ -75,10 +75,14 @@ const stopSound = (fadeMs: number): void => {
   void invoke("audio_control", { channel: "media", action: "stop", fadeMs }).catch(() => undefined);
 };
 
+/** Where the sound was last started or checked, so a looping video's wrap back to the start is seen. */
+let soundAt = { path: "", pos: 0 };
+
 /** Starts the video's sound at `at` seconds, then restarts the pictures' clock at that moment. */
 function startSound(at: number): void {
   const v = mediaLayer.view;
   if (v?.kind !== "video") return;
+  soundAt = { path: v.path, pos: at };
   const path = v.path;
   void invoke("audio_play", { channel: "media", path, volume: 1, looped: !!v.loop, fadeInMs: 0, startMs: Math.round(at * 1000) })
     .then(() => {
@@ -210,7 +214,23 @@ function watchEnd(): void {
   }
 }
 
+/**
+ * A looping video starts its sound again each time the pictures go back to the start, so the two
+ * stay together however the sound track's length differs or a scrub landed slightly off.
+ */
+function watchLoop(): void {
+  const v = mediaLayer.view;
+  if (v?.kind !== "video" || !v.loop || v.pausedAt !== undefined || !mediaLayer.duration) return;
+  const pos = mediaPosition();
+  const wrapped = soundAt.path === v.path && pos + 0.5 < soundAt.pos;
+  soundAt = { path: v.path, pos };
+  if (wrapped) startSound(pos);
+}
+
 /** Wires this module. Called once from main.ts. */
 export function initMediaLayer(): void {
-  window.setInterval(watchEnd, 250);
+  window.setInterval(() => {
+    watchEnd();
+    watchLoop();
+  }, 250);
 }
