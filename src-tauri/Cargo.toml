@@ -34,7 +34,32 @@ libloading = "0.9"
 # Watches the shared library folder (Google Drive, Dropbox, OneDrive, a network share).
 notify-debouncer-full = "0.7"
 rodio = { version = "0.22.2", default-features = false, features = ["playback", "mp3", "mp4", "flac", "vorbis", "wav"] }
+xcap = "0.9"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Spoken Scripture: downloading the speech model and checking it.
+ureq = "2"
+sha2 = "0.10"
+futures-util = { version = "0.3", default-features = false }
 
+# Speech to text on this computer (whisper.cpp); the Mac's graphics chip (Metal) does the work there.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+# Keeps a web input's capture window out of sight (feeds.rs).
+objc2 = "0.6"
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+whisper-rs = "0.16"
+
+
+# Screen capture and JPEG encoding are far too slow unoptimised; build them fast in dev too.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.xcap]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+# whisper.cpp built unoptimised is far too slow to listen with.
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

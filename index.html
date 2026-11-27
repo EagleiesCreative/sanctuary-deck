@@ -14,9 +14,24 @@
           <svg width="17" height="15" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="3" /><path d="M7 1v14" /></svg>
         </button>
         <span class="tb-brand" data-tauri-drag-region title="Sanctuary Deck" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="1.6" />
-            <path d="M7.5 14.5h9M9.5 10.5h5" stroke="#89a8c4" stroke-width="1.6" stroke-linecap="round" />
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+            <defs>
+              <linearGradient id="sd-tb-top" x1="5" y1="3" x2="18" y2="10" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fff1f2" />
+                <stop offset="100%" stop-color="#fda4af" />
+              </linearGradient>
+              <linearGradient id="sd-tb-mid" x1="4" y1="9" x2="20" y2="15" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fb7185" />
+                <stop offset="100%" stop-color="#8b5cf6" />
+              </linearGradient>
+              <linearGradient id="sd-tb-bot" x1="5" y1="14" x2="19" y2="21" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#6366f1" />
+                <stop offset="100%" stop-color="#4338ca" />
+              </linearGradient>
+            </defs>
+            <path d="M5.5 15.8C5.5 14.8 6.3 14 7.3 14H16.7C17.6 14 18.4 14.7 18.4 15.6C18.4 18.2 15.6 20.5 12 20.5C8.5 20.5 5.5 18.4 5.5 15.8Z" fill="url(#sd-tb-bot)" />
+            <rect x="4.8" y="9.7" width="14.4" height="4.8" rx="2.4" transform="rotate(-10 12 12.1)" fill="url(#sd-tb-mid)" />
+            <path d="M5.2 8.7C5.2 5.5 8.1 3.4 12 3.4C15.6 3.4 18.4 5.2 18.4 7.6C18.4 8.7 17.5 9.5 16.4 9.5H7C5.9 9.5 5.2 9.2 5.2 8.7Z" fill="url(#sd-tb-top)" />
           </svg>
         </span>
         <div class="tb-titles" data-tauri-drag-region>
@@ -50,23 +65,6 @@
       <div class="body">
         <!-- ============ sidebar ============ -->
         <aside class="sidebar" id="sidebar">
-          <div class="side-group">
-            <div class="side-head">Library</div>
-            <button class="side-row" data-bin="songs">
-              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
-              <span class="grow">Songs</span><span id="count-songs" class="side-count"></span>
-            </button>
-            <button class="side-row" data-bin="scripture">
-              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
-              <span class="grow">Scripture</span>
-            </button>
-            <button class="side-row" data-bin="media">
-              <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
-              <span class="grow">Media</span><span id="count-media" class="side-count"></span>
-            </button>
-          </div>
-
-          <div class="side-divider"></div>
 
           <div class="side-group pl-group">
             <div class="side-head between">
@@ -83,7 +81,12 @@
 
           <!-- The open playlist's running order (show-view.ts renderPlaylist). -->
           <div class="side-group grow-col items-group">
-            <div class="side-head"><span id="pl-count">No items</span></div>
+            <div class="side-head between">
+              <span id="pl-count">No items</span>
+              <button id="btn-new-section" class="mini-icon" title="New section (e.g. Sermon); drag rows to reorder" aria-label="New section">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+            </div>
             <ul id="playlist" class="pl-list scroll" role="group" aria-label="Playlist items"></ul>
           </div>
 
@@ -96,6 +99,29 @@
             <div id="sync-status" class="sync-status" hidden></div>
           </div>
         </aside>
+
+        <!-- ============ bottom-left: what the bin below the slides shows (src/operator/tabs.ts) ============ -->
+        <nav id="bin-side" class="bin-side scroll" aria-label="Library and media">
+          <div class="side-head between">
+            <span>Library</span>
+            <button id="btn-new-folder" class="mini-icon" title="New song folder" aria-label="New song folder">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          </div>
+          <button class="side-row" data-bin="songs">
+            <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
+            <span class="grow">Songs</span><span id="count-songs" class="side-count"></span>
+          </button>
+          <!-- Song folders (library.ts): click to show one, drag songs onto them, right-click for more. -->
+          <div id="song-folders" class="bin-folders" role="group" aria-label="Song folders"></div>
+          <button class="side-row" data-bin="scripture">
+            <svg class="folder" width="15" height="13" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 3a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" /></svg>
+            <span class="grow">Scripture</span>
+          </button>
+          <div class="side-head">Media</div>
+          <!-- One row per kind of media, with counts (media.ts renderMedia). -->
+          <div id="media-cats" class="bin-cats" role="group" aria-label="Media"></div>
+        </nav>
 
         <!-- ============ centre: every item's slides, then the library bin ============ -->
         <main class="centre">
@@ -413,7 +439,7 @@
                 <button type="button" class="bin-crumb" id="bin-up" title="Show or hide the sidebar" aria-label="Show or hide the sidebar">
                   <svg width="14" height="12" viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1" y="1" width="18" height="14" rx="3" /><path d="M7 1v14" /></svg>
                 </button>
-                <span class="faint">Library</span>
+                <span class="faint" id="bin-root">Library</span>
                 <span class="faint" aria-hidden="true">›</span>
                 <span id="bin-name" aria-current="page">Songs</span>
               </nav>
@@ -423,6 +449,7 @@
                   <input id="search" type="search" placeholder="Search songs" aria-label="Search songs" />
                 </label>
                 <span class="grow"></span>
+                <button id="btn-import-folder" class="btn" title="Import a folder of text files: each file becomes a song, filed in a folder of the same name">Folder…</button>
                 <button id="btn-paste-song" class="btn" title="New presentation from the clipboard (Cmd/Ctrl+Shift+V)">Paste Text</button>
                 <button id="btn-import-pptx" class="btn" title="Import a PowerPoint (.pptx) file">PowerPoint…</button>
               </div>
@@ -440,6 +467,11 @@
                   <option value="4">4 verses per slide</option>
                 </select>
                 <span class="grow"></span>
+                <!-- Spoken Scripture (listen.ts): hears references in the sermon and offers them below. -->
+                <button id="sc-listen" class="btn listen-btn" aria-pressed="false" title="Listen for Bible references in the sermon (Cmd/Ctrl+Shift+J)">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 10a7 7 0 0 0 14 0M12 17v4" /></svg>
+                  <span class="listen-label">Listen</span><span class="lvl" aria-hidden="true"><i></i></span>
+                </button>
                 <span id="sc-actions" class="row" hidden>
                   <button id="sc-add" class="btn">Add to Playlist</button>
                   <button id="sc-live" class="btn primary">Go Live</button>
@@ -447,13 +479,18 @@
               </div>
 
               <div class="bin-tools" id="tools-media" hidden>
-                <div id="media-cats" class="seg" role="group" aria-label="Media type"></div>
                 <span class="grow"></span>
+                <label class="media-size" title="Thumbnail size">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2" /></svg>
+                  <input id="media-size" type="range" min="90" max="260" step="10" value="128" aria-label="Thumbnail size" />
+                </label>
                 <button id="btn-paste-image" class="btn" title="Add the image on the clipboard">Paste Image</button>
                 <button id="btn-import-media" class="btn" title="Import images and videos">Import…</button>
               </div>
             </div>
 
+            <!-- References heard in the sermon: one click to show or go live (listen.ts). Shown while listening. -->
+            <div id="sc-heard" class="sc-heard" role="region" aria-label="Heard references" aria-live="polite" hidden></div>
             <div class="bin-body">
               <ul id="library" class="song-grid scroll" aria-label="Songs"></ul>
               <div id="sc-results" class="scroll sc-results" hidden></div>
@@ -634,6 +671,31 @@
     </dialog>
 
     <!-- Shown before importing lyrics from text files or the clipboard, and PowerPoint decks. -->
+    <!-- Spoken Scripture setup (listen.ts): input, speech model, language. -->
+    <dialog id="listen-dlg" class="dlg listen-dlg" aria-labelledby="listen-heading">
+      <form method="dialog" onsubmit="return false">
+        <h2 id="listen-heading">Listen for Scripture</h2>
+        <p class="dlg-sub">Sanctuary listens to the sermon on this computer and offers the Bible references it hears. Nothing is recorded or sent anywhere, and nothing goes live without a click.</p>
+        <label class="dlg-field">Listen to <select id="listen-device"></select></label>
+        <p class="dlg-sub listen-tip">Best: a feed from the sound desk into a USB audio interface. A room microphone also works, less accurately.</p>
+        <label class="dlg-field">Language
+          <select id="listen-lang">
+            <option value="id">Bahasa Indonesia</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <div class="dlg-field listen-model">
+          <span>Speech model</span>
+          <div id="listen-model"></div>
+        </div>
+        <p id="listen-msg" class="listen-msg" role="status" hidden></p>
+        <div class="dlg-actions">
+          <button type="button" class="btn" value="cancel" id="listen-cancel">Cancel</button>
+          <button type="button" id="listen-go" class="btn primary">Start Listening</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="import-dlg" class="dlg" aria-labelledby="imp-heading">
       <form method="dialog">
         <h2 id="imp-heading">Import lyrics</h2>
@@ -660,6 +722,7 @@
           </select>
         </label>
         <label class="dlg-field" id="imp-preset-row">Text preset <select id="imp-preset"></select></label>
+        <label class="dlg-field" id="imp-folder-row">Song folder <select id="imp-folder"></select></label>
         <label class="dlg-field">Add to <select id="imp-target"></select></label>
         <p id="imp-count" class="dlg-sub"></p>
         <div class="dlg-actions">

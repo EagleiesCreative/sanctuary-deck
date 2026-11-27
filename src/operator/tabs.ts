@@ -1,11 +1,13 @@
-import { type BinTab, type InspTab, ui } from "./state";
+import { type BinTab, type InspTab } from "./state";
 import { $ } from "./dom";
 import { closeLiveThumbs, renderMedia } from "./media";
 import { scInput } from "./scripture";
+import { renderLibrary } from "./library";
 
 // ---------------------------------------------------------------- tabs: bin, inspector, mode
 
 export function setBin(tab: BinTab): void {
+  $("bin-root").textContent = tab === "media" ? "Media" : "Library";
   $("bin-name").textContent = tab === "songs" ? "Songs" : tab === "scripture" ? "Scripture" : "Media";
   document.querySelectorAll<HTMLElement>(".side-row[data-bin]").forEach((b) => b.classList.toggle("active", b.dataset.bin === tab));
   $("tools-songs").hidden = tab !== "songs";
@@ -15,8 +17,10 @@ export function setBin(tab: BinTab): void {
   $("sc-results").hidden = tab !== "scripture";
   $("media-grid").hidden = tab !== "media";
   // Live camera thumbnails run only while they can be seen.
+  // Redraws the lists beside the bin (their marks) and, for Media, the right kind.
+  renderMedia();
+  renderLibrary();
   if (tab !== "media") closeLiveThumbs();
-  else if (ui.mediaFilter === "live") renderMedia();
   if (tab === "scripture") scInput.focus();
 }
 

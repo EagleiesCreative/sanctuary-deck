@@ -2,7 +2,7 @@
 import { EASING_CSS, isTransitionKind, keyframes, TRANSITION_KINDS, type TransitionKind } from "./transitions";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { applyLook, mountShape } from "./objects";
-import { cameraVideo } from "./camera";
+import { isLive, openLive } from "./live";
 import "./render.css";
 import { DEFAULT_BG, DEFAULT_THEME, type Background, type BoxFrame, type Frame, type MediaClock, type Role, type StageLayout, type Theme, type TimerState, STAGE_LAYOUTS } from "./types";
 
@@ -434,12 +434,12 @@ function audience(root: HTMLElement, show: ShowOptions = AUDIENCE_SHOW): Rendere
       const mKey = f.media ? `${f.media.kind}:${f.media.path}` : "";
       if (mediaEl && mKey !== mediaKey) {
         mediaKey = mKey;
-        // A camera that goes off is closed once the transition has finished with its picture.
+        // A live input that goes off is closed once the transition has finished with its picture.
         const old = releaseCamera;
         releaseCamera = null;
         if (old) window.setTimeout(old, fadeMs + 100);
-        if (f.media?.kind === "camera") {
-          const cam = cameraVideo(f.media.path);
+        if (isLive(f.media)) {
+          const cam = openLive(f.media);
           releaseCamera = cam.release;
           swapLayer(mediaEl, cam.el, within(cam.ready, 4000), fadeMs, kind);
         } else mountBackground(mediaEl, (f.media ?? { kind: "transparent" }) as Background, { clock: mediaClock, fadeMs, kind });

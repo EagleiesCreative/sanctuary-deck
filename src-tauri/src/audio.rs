@@ -18,15 +18,18 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rodio::cpal::traits::HostTrait;
 use rodio::mixer::{Mixer, MixerSource};
 use rodio::source::SineWave;
-use rodio::{ChannelCount, Decoder, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Sample, SampleRate, Source};
+use rodio::{
+    ChannelCount, Decoder, DeviceSinkBuilder, DeviceTrait, MixerDeviceSink, Player, Sample,
+    SampleRate, Source,
+};
 use serde::Serialize;
 
 /// Audio files, plus video files whose sound track plays alongside a live video background.
@@ -289,7 +292,13 @@ struct OutputStage {
 
 impl OutputStage {
     fn new(inner: MixerSource) -> OutputStage {
-        OutputStage { channels: inner.channels(), rate: inner.sample_rate(), inner, buf: VecDeque::new(), pos: 0 }
+        OutputStage {
+            channels: inner.channels(),
+            rate: inner.sample_rate(),
+            inner,
+            buf: VecDeque::new(),
+            pos: 0,
+        }
     }
 }
 
@@ -807,15 +816,29 @@ mod tests {
     #[test]
     fn output_stage_holds_sound_back() {
         assert_eq!(delay_samples(100, 48_000, 2), 9_600);
-        assert_eq!(delay_samples(10_000, 48_000, 1), 96_000, "capped at the longest delay");
-        let (mix, src) = rodio::mixer::mixer(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap());
-        mix.add(rodio::buffer::SamplesBuffer::new(ChannelCount::new(1).unwrap(), SampleRate::new(1000).unwrap(), vec![1.0; 20]));
+        assert_eq!(
+            delay_samples(10_000, 48_000, 1),
+            96_000,
+            "capped at the longest delay"
+        );
+        let (mix, src) = rodio::mixer::mixer(
+            ChannelCount::new(1).unwrap(),
+            SampleRate::new(1000).unwrap(),
+        );
+        mix.add(rodio::buffer::SamplesBuffer::new(
+            ChannelCount::new(1).unwrap(),
+            SampleRate::new(1000).unwrap(),
+            vec![1.0; 20],
+        ));
         let mut stage = OutputStage::new(src);
         OUT_DELAY_MS.store(10, Ordering::Relaxed);
         let first: Vec<Sample> = (&mut stage).take(10).collect();
         let next: Vec<Sample> = (&mut stage).take(10).collect();
         OUT_DELAY_MS.store(0, Ordering::Relaxed);
-        assert!(first.iter().all(|&s| s == 0.0), "10 ms of silence first: {first:?}");
+        assert!(
+            first.iter().all(|&s| s == 0.0),
+            "10 ms of silence first: {first:?}"
+        );
         assert!(next.iter().all(|&s| s == 1.0), "then the sound: {next:?}");
     }
 

@@ -1,11 +1,13 @@
-import { parseLyrics, reflowLyrics, uid, titleFromText } from "../shared/store";
+import { dropTitleLine, parseLyrics, reflowLyrics, uid, titleFromText } from "../shared/store";
 import { type Slide, type Song, LYRICS_BG } from "../shared/types";
 import { readImage, readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { $, esc, plural, toast, fileTitle, baseName, extOf, PPTX_EXT, TEXT_EXT, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT } from "./dom";
 import { ui, lib, persist } from "./state";
 import { addToPlaylist } from "./playlist";
-import { renderLibrary } from "./library";
+import { ensureFolder, renderLibrary } from "./library";
+import { folderTitle, songFolderNames } from "../shared/store";
+import { invoke } from "@tauri-apps/api/core";
 import { openEditor } from "./editor/split";
 import { readBytes, reportError, saveMedia, readPptx, pptxTextSlides, pptxPictureSlides } from "./import";
 import { addMediaPaths } from "./media";
@@ -17,6 +19,8 @@ import { intoMediaFolder } from "./media-folder";
 interface TextImport {
   title: string;
   text: string;
+  /** The folder the file came from, when a folder was imported. */
+  folder?: string;
 }
 /** The choices made in the import dialog; remembered for next time. */
 interface ImportChoice {
@@ -36,6 +40,9 @@ const impTitle = $<HTMLInputElement>("imp-title");
 const impLines = $<HTMLSelectElement>("imp-lines");
 const impPreset = $<HTMLSelectElement>("imp-preset");
 const impTarget = $<HTMLSelectElement>("imp-target");
+const impFolder = $<HTMLSelectElement>("imp-folder");
+/** The song-folder choice that files each song in the folder its file came from. */
+const FROM_SOURCE = "::from-source::";
 
 function loadImportChoice(): ImportChoice {
   const fallback: ImportChoice = { lines: 2, presetId: "", target: "end", pptxMode: "pictures" };
@@ -52,7 +59,7 @@ function importSlides(text: string, lines: number): Slide[] {
 }
 
 /** Asks how to turn imported lyrics (or a PowerPoint deck, when `pptxSlides` is given) into presentations. Resolves null when cancelled. */
-function askImport(items: TextImport[], source: string, pptxSlides?: number): Promise<(ImportChoice & { title: string; edit: boolean }) | null> {
+function askImport(items: TextImport[], source: string, pptxSlides?: number): Promise<(ImportChoice & { title: string; edit: boolean; folder: string }) | null> {
   const last = loadImportChoice();
   const single = items.length === 1;
   const pptx = pptxSlides !== undefined;
@@ -77,6 +84,26 @@ function askImport(items: TextImport[], source: string, pptxSlides?: number): Pr
     `<option value="none">Library only</option>`,
   ].join("");
   impTarget.value = [...impTarget.options].some((o) => o.value === last.target) ? last.target : "end";
+  // A whole folder of songs goes to the library, not the running order (that can be changed here).
+  const sourceFolders = [...new Set(items.map((it) => it.folder).filter((f): f is string => !!f))];
+  if (sourceFolders.length) impTarget.value = "none";
+  // Song folder: the folders they came from, one already there, or none.
+  const existing = songFolderNames(lib);
+  impFolder.innerHTML = [
+    ...(sourceFolders.length
+      ? [
+          `<option value="${FROM_SOURCE}">${esc(
+            sourceFolders.length === 1
+              ? `“${folderTitle(sourceFolders[0])}” (the folder's name)`
+              : `Their own folders (${sourceFolders.slice(0, 3).map(folderTitle).join(", ")}${sourceFolders.length > 3 ? "…" : ""})`,
+          )}</option>`,
+        ]
+      : []),
+    `<option value="">No folder</option>`,
+    ...existing.map((f) => `<option value="${esc(f)}">${esc(folderTitle(f))}</option>`),
+  ].join("");
+  impFolder.value = sourceFolders.length ? FROM_SOURCE : existing.includes(ui.songFolder) ? ui.songFolder : "";
+  $("imp-folder-row").hidden = false;
 
   const showCount = (): void => {
     const pictures = pptx && mode === "pictures";
@@ -114,7 +141,7 @@ function askImport(items: TextImport[], source: string, pptxSlides?: number): Pr
         } catch {
           /* not remembered */
         }
-        resolve({ ...choice, title: impTitle.value.trim(), edit: rv === "edit" });
+        resolve({ ...choice, title: impTitle.value.trim(), edit: rv === "edit", folder: impFolder.value });
       },
       { once: true },
     );
@@ -136,28 +163,37 @@ function importIndex(target: string): number {
 
 /** Lyrics from text files or the clipboard: asks how to split and where to put them, then adds them. */
 async function importTexts(raw: TextImport[], source: string): Promise<void> {
-  const items = raw.map((it) => ({ ...it, text: it.text.replace(/\r\n/g, "\n").trim() })).filter((it) => it.text);
+  // A first line that only repeats the title ("KJ 1 Haleluya, Pujilah") isn't a slide.
+  const items = raw.map((it) => ({ ...it, text: dropTitleLine(it.text, it.title).replace(/\r\n/g, "\n").trim() })).filter((it) => it.text);
   if (!items.length) {
     toast("Nothing to import: the text is empty");
     return;
   }
   const choice = await askImport(items, source);
   if (!choice) return;
-  const songs: Song[] = items.map((it, i) => ({
-    id: uid(),
-    kind: "song",
-    title: (items.length === 1 && choice.title) || it.title || `Imported ${i + 1}`,
-    author: "",
-    slides: importSlides(it.text, choice.lines),
-    bg: { ...LYRICS_BG },
-    ...(choice.presetId ? { presetId: choice.presetId } : {}),
-  }));
+  const songs: Song[] = items.map((it, i) => {
+    const folder = choice.folder === FROM_SOURCE ? (it.folder ?? "") : choice.folder;
+    return {
+      id: uid(),
+      kind: "song",
+      title: (items.length === 1 && choice.title) || it.title || `Imported ${i + 1}`,
+      author: "",
+      slides: importSlides(it.text, choice.lines),
+      bg: { ...LYRICS_BG },
+      ...(choice.presetId ? { presetId: choice.presetId } : {}),
+      ...(folder ? { folder } : {}),
+    };
+  });
   addImported(songs, choice);
 }
 
 /** Puts new presentations in the library and, unless "Library only", into the playlist. */
 function addImported(songs: Song[], choice: ImportChoice & { edit: boolean }): void {
   lib.songs.push(...songs);
+  const folders = [...new Set(songs.map((s) => s.folder).filter((f): f is string => !!f))];
+  folders.forEach(ensureFolder);
+  // Show where they went: the one folder they're all in.
+  if (folders.length === 1 && songs.every((s) => s.folder === folders[0])) ui.songFolder = folders[0];
   if (choice.target !== "none") {
     let at = importIndex(choice.target);
     for (const s of songs) addToPlaylist(s.id, at++);
@@ -200,6 +236,7 @@ async function importPptxFile(path: string): Promise<void> {
           slides,
           bg: pictures ? { kind: "color", value: "#000000" } : { kind: "transparent" },
           ...(!pictures && choice.presetId ? { presetId: choice.presetId } : {}),
+          ...(choice.folder && choice.folder !== FROM_SOURCE ? { folder: choice.folder } : {}),
         },
       ],
       choice,
@@ -209,16 +246,25 @@ async function importPptxFile(path: string): Promise<void> {
   }
 }
 
-async function importTextFiles(paths: string[]): Promise<void> {
+async function importTextFiles(files: { path: string; folder?: string | null }[], source?: string): Promise<void> {
   const items: TextImport[] = [];
-  for (const path of paths) {
+  const failed: string[] = [];
+  for (const f of files) {
     try {
-      items.push({ title: fileTitle(path), text: new TextDecoder().decode(await readBytes(path)) });
-    } catch (err) {
-      reportError(`Could not import ${baseName(path)}.`, err);
+      items.push({ title: fileTitle(f.path), text: new TextDecoder().decode(await readBytes(f.path)), ...(f.folder ? { folder: f.folder } : {}) });
+    } catch {
+      failed.push(baseName(f.path));
     }
   }
-  if (items.length) await importTexts(items, paths.length === 1 ? baseName(paths[0]) : `${plural(paths.length, "text file")}`);
+  if (failed.length) toast(`Couldn't read ${failed.length === 1 ? `“${failed[0]}”` : plural(failed.length, "file")}; the rest are imported`);
+  if (items.length) await importTexts(items, source ?? (files.length === 1 ? baseName(files[0].path) : `${plural(files.length, "text file")}`));
+}
+
+/** Asks for a folder of text files (subfolders too); each file becomes a song in a folder of the same name. */
+export async function importFolder(): Promise<void> {
+  const picked = await open({ directory: true, multiple: true, title: "Choose a folder of song text files" });
+  const dirs = Array.isArray(picked) ? picked : picked ? [picked] : [];
+  if (dirs.length) await importPaths(dirs);
 }
 
 async function rgbaToPng(rgba: Uint8Array, width: number, height: number): Promise<Uint8Array> {
@@ -262,13 +308,31 @@ export async function importClipboard(): Promise<void> {
 export async function importPaths(paths: string[]): Promise<void> {
   const media: string[] = [];
   const texts: string[] = [];
+  const maybeFolders: string[] = [];
   for (const path of paths) {
     const ext = extOf(path);
     if (PPTX_EXT.includes(ext)) await importPptxFile(path);
     else if (TEXT_EXT.includes(ext)) texts.push(path);
     else if (IMAGE_EXT.includes(ext) || VIDEO_EXT.includes(ext) || AUDIO_EXT.includes(ext)) media.push(path);
+    else maybeFolders.push(path);
   }
-  if (texts.length) await importTextFiles(texts);
+  // Folders (dropped or chosen): every text file in them, each with the folder it sits in.
+  let found: { path: string; folder: string | null }[] = [];
+  if (maybeFolders.length) {
+    try {
+      found = (await invoke<{ path: string; folder: string | null }[]>("text_files_in", { paths: maybeFolders })).filter((f) => f.folder);
+    } catch (err) {
+      reportError("Could not read the folder.", err);
+    }
+    if (!found.length && !texts.length && !media.length) {
+      toast(maybeFolders.length === 1 ? `No text files (.txt or .md) in “${baseName(maybeFolders[0])}”` : "No text files (.txt or .md) found there");
+    }
+  }
+  if (texts.length || found.length) {
+    const folders = [...new Set(found.map((f) => f.folder!))];
+    const source = found.length && !texts.length ? `${plural(found.length, "text file")} from ${folders.length === 1 ? `“${folders[0]}”` : plural(folders.length, "folder")}` : undefined;
+    await importTextFiles([...texts.map((path) => ({ path })), ...found], source);
+  }
   if (media.length) {
     addMediaPaths(await intoMediaFolder(media));
     setBin("media");

@@ -31,15 +31,269 @@
   height: 100vh;
 }
 .body {
+  /* The bin's height: the slides' bottom panel and the list beside it share it, so they line up. */
+  --bin-h: 210px;
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr) var(--insp-w, 312px);
+  grid-template-rows: minmax(0, 1fr) var(--bin-h);
   min-height: 0;
+}
+.body > .sidebar {
+  grid-area: 1 / 1;
+}
+.body > .bin-side {
+  grid-area: 2 / 1;
+}
+.body > .centre {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.body > .inspector {
+  grid-area: 1 / 3 / 3 / 4;
 }
 #app.no-sidebar .body {
   grid-template-columns: 0 minmax(0, 1fr) var(--insp-w, 312px);
 }
-#app.no-sidebar .sidebar {
+#app.no-sidebar .sidebar,
+#app.no-sidebar .bin-side {
   visibility: hidden;
+}
+/* Bottom-left, beside the bin: Songs, Scripture and each kind of media (like ProPresenter's Media list). */
+.bin-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 6px 8px 8px;
+  overflow-y: auto;
+  background: var(--surface);
+  border-top: 1px solid var(--seam);
+  border-right: 1px solid var(--seam);
+}
+.bin-side .side-head:not(:first-child) {
+  margin-top: 4px;
+}
+.bin-side .side-row {
+  height: 22px;
+}
+/* Song folders under Songs (library.ts): indented; a song dragged over one marks it. */
+.bin-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* Each level of folder sits a step further in; the arrow folds a folder's subfolders. */
+.bin-side .folder-row {
+  gap: 4px;
+  padding-left: calc(10px + var(--depth, 0) * 13px);
+}
+.folder-row .fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  color: var(--faint);
+}
+.folder-row .fold:not(.none):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.folder-row .fold svg {
+  transition: transform var(--ease);
+}
+.folder-row .fold.open svg {
+  transform: rotate(90deg);
+}
+.bin-side .folder-row .folder {
+  flex: none;
+  color: var(--muted);
+}
+.folder-row.renaming input {
+  flex: 1;
+  min-width: 0;
+  height: 19px;
+  font-size: 12px;
+}
+.bin-side .drop-target {
+  background: var(--select);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+body.song-dragging,
+body.song-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+/* A song being renamed in the Songs bin (library.ts). */
+.song .song-rename {
+  width: 100%;
+  height: 20px;
+  padding: 0 5px;
+  font-size: 12.5px;
+}
+/* Spoken Scripture (listen.ts): the Listen button with its level meter, and the strip of heard references. */
+.listen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.listen-btn[aria-pressed="true"] {
+  color: #fff;
+  background: #7a2232;
+}
+.listen-btn .lvl {
+  display: none;
+  width: 22px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.listen-btn[aria-pressed="true"] .lvl {
+  display: block;
+}
+/* While listening: just the mic and its level, to keep the header compact. */
+.listen-btn[aria-pressed="true"] .listen-label {
+  display: none;
+}
+.listen-btn .lvl i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: #7ee08a;
+  transition: width 0.1s linear;
+}
+.sc-heard {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(122, 34, 50, 0.18);
+  font-size: 12px;
+}
+.sc-heard[hidden] {
+  display: none;
+}
+.heard-status {
+  color: var(--muted);
+}
+.heard-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 2px 8px;
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.heard-chip b {
+  margin-right: 4px;
+  font-weight: 600;
+}
+.heard-chip button,
+.heard-tool {
+  height: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+}
+.heard-chip button:hover,
+.heard-tool:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.heard-chip .go {
+  color: var(--text);
+}
+/* Listening setup dialog */
+.listen-dlg {
+  width: 400px;
+}
+.listen-tip {
+  margin-top: -4px;
+}
+.listen-model {
+  flex-direction: column;
+  align-items: stretch;
+}
+.model-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+.model-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.model-name small {
+  color: var(--faint);
+}
+.model-ok {
+  color: #7ee08a;
+  font-size: 11.5px;
+}
+.model-progress {
+  width: 70px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+}
+.model-progress i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent-bright);
+}
+.link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-bright);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: underline;
+}
+.listen-msg {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(255, 170, 60, 0.12);
+  color: var(--text);
+  font-size: 12px;
+}
+.bin-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.bin-cats .side-row svg {
+  flex: none;
+  color: var(--muted);
+}
+.media-size {
+  display: flex;
+  flex-direction: row;
+  margin: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+}
+.media-size input {
+  width: 90px;
 }
 
 /* ---------- toolbar ---------- */
@@ -315,7 +569,29 @@ body.not-mac .tl-space {
   padding-top: 8px;
 }
 .items-group > .pl-list {
+  position: relative;
   overflow-y: auto;
+}
+/* Dragging playlist rows (playlist.ts initPlaylistDrag). */
+.pl-list li[data-i] {
+  cursor: default;
+}
+body.pl-dragging,
+body.pl-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+.pl-list .pl-carried {
+  opacity: 0.4;
+}
+.pl-drop-line {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  pointer-events: none;
 }
 .pl-svc {
   display: flex;
@@ -541,11 +817,17 @@ body.not-mac .tl-space {
   width: 260px;
   flex: none;
 }
+/* In the bin header the search gives way first, so the buttons beside it always fit. */
+.bin-tools .filter.wide {
+  width: auto;
+  flex: 0 1 260px;
+  min-width: 120px;
+}
 
 /* ---------- centre: stacked presentations ---------- */
 .centre {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 210px;
+  grid-template-rows: minmax(0, 1fr) var(--bin-h, 210px);
   min-width: 0;
   min-height: 0;
 }
@@ -695,6 +977,17 @@ body.not-mac .tl-space {
 }
 .slide .thumb .cue-bg.carried {
   opacity: 0.4;
+}
+/* A video input behind the slide: no still to show, so its name on a dark ground. */
+.slide .thumb .cue-input {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #0b0b0d;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
 }
 .slide .thumb .cue-tag {
   position: absolute;
@@ -920,6 +1213,7 @@ body.media-dragging * {
 .bin {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   background: var(--bin);
   border-top: 1px solid var(--seam);
@@ -1089,7 +1383,7 @@ body.media-dragging * {
 .media-grid {
   padding: 10px 12px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--media-min, 128px), 1fr));
   gap: 10px;
   align-content: start;
 }
@@ -1359,6 +1653,7 @@ body.rf-dragging * {
   grid-template-columns: 0 minmax(0, 1fr) 0;
 }
 #app.editing .sidebar,
+#app.editing .bin-side,
 #app.editing .inspector {
   visibility: hidden;
   overflow: hidden;
@@ -1573,11 +1868,10 @@ body.rf-dragging * {
   text-align: left;
 }
 .pr-tile .pr-sample {
+  position: relative;
   aspect-ratio: 16 / 9;
-  container-type: inline-size;
-  display: flex;
-  justify-content: center;
-  padding: 7%;
+  /* Sizes in cqh, like an output (render.css), so a tile is a true miniature of the slide. */
+  container-type: size;
   overflow: hidden;
   background-size: cover;
   background-position: center;
@@ -1585,9 +1879,19 @@ body.rf-dragging * {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
   transition: box-shadow var(--ease);
 }
-.pr-tile .pr-sample span {
+/* The text box: the standard place (render.css .sc-text) unless the preset has its own. */
+.pr-tile .pr-box {
+  position: absolute;
+  inset: 6% 6%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.pr-tile .pr-inner {
   width: 100%;
-  white-space: pre-line;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .pr-tile:hover .pr-sample {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
@@ -3138,7 +3442,11 @@ kbd {
 }
 
 /* Live inputs in the media bin (src/operator/media.ts): a moving thumbnail; the one on air is marked. */
-.live-pic video {
+.live-pic video,
+.live-pic img,
+.live-pic > div {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -3155,6 +3463,21 @@ kbd {
 .live-state {
   color: var(--faint);
   font-size: 11px;
+}
+.live-web {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 90%;
+  color: var(--muted);
+  font-size: 11px;
+}
+.live-web span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .live-tile.off .cap {
   opacity: 0.6;
@@ -3224,19 +3547,6 @@ kbd {
   background: rgba(255, 255, 255, 0.12);
 }
 
-/* Pictures inside playlist slides: drag to move them (slide-pictures.ts). */
-#stack .slide .thumb [data-box] {
-  cursor: grab;
-}
-#stack .slide .thumb [data-box].moving {
-  z-index: 2;
-  box-shadow: 0 0 0 1px var(--accent-bright);
-}
-body.picture-moving,
-body.picture-moving * {
-  cursor: grabbing !important;
-  user-select: none;
-}
 
 /* Where media dropped beside the slides becomes a new slide (media.ts). */
 .slide-new-marker {

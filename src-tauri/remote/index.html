@@ -55,11 +55,36 @@
   </head>
   <body>
     <form id="pin-form" class="pin" hidden>
-      <div style="display:flex;justify-content:center;margin-bottom:10px;color:#cbd5e1;" aria-hidden="true">
-        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
-          <rect x="2" y="2" width="28" height="28" rx="7" fill="#22262b" stroke="#89a8c4" stroke-opacity="0.35" stroke-width="1.4"/>
-          <rect x="7" y="9" width="18" height="14" rx="2.5" stroke="#cbd5e1" stroke-width="1.7"/>
-          <path d="M11 19.5H21M13 15.5H19" stroke="#89a8c4" stroke-width="1.6" stroke-linecap="round"/>
+      <div style="display:flex;justify-content:center;margin-bottom:10px;" aria-hidden="true">
+        <svg width="44" height="44" viewBox="0 0 120 120" fill="none">
+          <defs>
+            <linearGradient id="bg-rm" x1="16" y1="10" x2="104" y2="112" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#29182e"/>
+              <stop offset="100%" stop-color="#110c1d"/>
+            </linearGradient>
+            <radialGradient id="gl-rm" cx="60" cy="48" r="50" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fb7185" stop-opacity="0.34"/>
+              <stop offset="100%" stop-color="#fb7185" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="top-rm" x1="30" y1="20" x2="88" y2="54" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fff1f2"/>
+              <stop offset="100%" stop-color="#fda4af"/>
+            </linearGradient>
+            <linearGradient id="mid-rm" x1="26" y1="44" x2="94" y2="74" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#fb7185"/>
+              <stop offset="100%" stop-color="#8b5cf6"/>
+            </linearGradient>
+            <linearGradient id="bot-rm" x1="30" y1="66" x2="90" y2="98" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#6366f1"/>
+              <stop offset="100%" stop-color="#312e81"/>
+            </linearGradient>
+          </defs>
+          <rect x="8" y="8" width="104" height="104" rx="25" fill="url(#bg-rm)"/>
+          <rect x="8" y="8" width="104" height="104" rx="25" fill="url(#gl-rm)"/>
+          <rect x="8.75" y="8.75" width="102.5" height="102.5" rx="24.25" stroke="#fb7185" stroke-opacity="0.38" stroke-width="1.5"/>
+          <path d="M32 76C32 71 36 67 41 67H82C86.5 67 90 70.5 90 75C90 85.5 77 95 60 95C44.5 95 32 87 32 76Z" fill="url(#bot-rm)" stroke="#fff1f2" stroke-opacity="0.3" stroke-width="1.5"/>
+          <rect x="28" y="49" width="64" height="22" rx="11" transform="rotate(-10 60 60)" fill="url(#mid-rm)" stroke="#fff1f2" stroke-opacity="0.52" stroke-width="1.6"/>
+          <path d="M30 44C30 29.5 43 20 60 20C75.5 20 88 28 88 39C88 44 84 48 79 48H38C33.5 48 30 46.5 30 44Z" fill="url(#top-rm)" stroke="#fff1f2" stroke-width="1.8"/>
         </svg>
       </div>
       <div class="title">Sanctuary Deck Remote</div>

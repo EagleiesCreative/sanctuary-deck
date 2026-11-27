@@ -8,8 +8,9 @@ import { $, PPTX_EXT, TEXT_EXT } from "./dom";
 import { openEditor, editSelected, refreshEditor } from "./editor/split";
 import { addSection, removeItem } from "./playlist";
 import { setBin } from "./tabs";
-import { importMedia } from "./media";
-import { pickAndImport, importClipboard, importPaths } from "./import-dialog";
+import { importMedia, openInputs } from "./media";
+import { toggleListening } from "./listen";
+import { pickAndImport, importClipboard, importFolder, importPaths } from "./import-dialog";
 import { importBibleFile } from "./scripture";
 import { ui, openKeys, lib, persist } from "./state";
 import { next, prev, toggleBlackout, toggleClear, clearAll } from "./navigation";
@@ -35,13 +36,14 @@ function stepZoom(delta: number): void {
 /** Menu bar actions. The native menu sends these ids. */
 const MENU: Record<string, () => void> = {
   new_song: () => openEditor(null),
-  new_section: addSection,
+  new_section: () => addSection(),
   import_media: () => {
     setBin("media");
     void importMedia();
   },
   import_pptx: () => void pickAndImport("PowerPoint", PPTX_EXT),
   import_text: () => void pickAndImport("Text", TEXT_EXT),
+  import_folder: () => void importFolder(),
   import_clipboard: () => void importClipboard(),
   import_bible: () => void importBibleFile(),
   close_outputs: () => void closeOutputs(),
@@ -61,6 +63,8 @@ const MENU: Record<string, () => void> = {
   clear_all: clearAll,
   displays: () => openPrefs("displays"),
   layout: () => openLayout(),
+  inputs: () => openInputs(),
+  listen: () => toggleListening(),
   remote: () => openPrefs("remote"),
   audio_prefs: () => openPrefs("audio"),
   macros: () => openMacros(),
@@ -69,7 +73,7 @@ const MENU: Record<string, () => void> = {
   undo: () => menuUndo(false),
   redo: () => menuUndo(true),
 };
-const ALWAYS = new Set(["prefs", "displays", "layout", "zoom_in", "zoom_out", "undo", "redo"]);
+const ALWAYS = new Set(["prefs", "displays", "layout", "inputs", "zoom_in", "zoom_out", "undo", "redo"]);
 
 /** Wires this module's controls. Called once from main.ts, in the original order. */
 export function initMenu(): void {

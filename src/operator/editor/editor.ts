@@ -6,7 +6,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { localPath } from "../state";
 import { $, esc, tagColor } from "../dom";
 import { slideCard } from "../show-view";
-import { themeFor } from "../state";
+import { themeFor, frameFor } from "../state";
 import { undoEdit, redoEdit, burst, remember } from "./undo";
 import { renderPresets } from "./presets";
 import { renderFormat } from "./fonts";
@@ -86,7 +86,7 @@ export function boxTheme(id: string): Theme {
 export function boxFrame(id: string): BoxFrame {
   if (id !== MAIN) return extraBox(id)?.frame ?? DEFAULT_FRAME;
   const sl = curSlide();
-  return sl?.frame ?? (sl?.footer ? { x: 6, y: 6, w: 88, h: 79 } : DEFAULT_FRAME);
+  return frameFor(ed.draft, sl) ?? (sl?.footer ? { x: 6, y: 6, w: 88, h: 79 } : DEFAULT_FRAME);
 }
 export function setBoxFrame(id: string, fr: BoxFrame): void {
   const sl = curSlide();

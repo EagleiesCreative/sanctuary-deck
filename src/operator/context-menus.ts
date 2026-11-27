@@ -6,12 +6,14 @@
 import { uid } from "../shared/store";
 import { type Song } from "../shared/types";
 import { $, popMenuAt, toast, type MenuItem } from "./dom";
+import { folderLeaf, folderParent, folderTitle, songFolderNames } from "../shared/store";
+import { deleteFolder, deleteFolderAndSongs, moveFolder, moveToFolder, newFolder, openFolder, renameFolderInPlace, renameSongInPlace } from "./library";
 import { ed, MAIN, objLook, selectBox } from "./editor/editor";
 import { deleteSong, editSelected, selectSlide } from "./editor/split";
 import { addPassage, addShownPassage, hasPassage, passageText } from "./scripture";
 import { push } from "./frame";
 import { goLive } from "./navigation";
-import { addFromLibrary, moveItem, removeItem } from "./playlist";
+import { addFromLibrary, addSection, moveItem, removeItem } from "./playlist";
 import { renderStack } from "./show-view";
 import { bringToFront, deleteObject, fitPicture } from "./slide-pictures";
 import { editable, itemSong, lib, live, liveOnShown, persist, songOf, ui } from "./state";
@@ -72,7 +74,7 @@ function slideMenu(item: number, i: number, song: Song): MenuItem[] {
   const removals: MenuItem[] = [];
   if (sl.media)
     removals.push({
-      label: sl.media.kind === "video" ? "Remove Video" : "Remove Background Picture",
+      label: sl.media.kind === "video" ? "Remove Video" : sl.media.kind === "input" ? "Remove Video Input" : "Remove Background Picture",
       run: () => {
         delete sl.media;
         slideChanged(item, i);
@@ -91,7 +93,7 @@ function slideMenu(item: number, i: number, song: Song): MenuItem[] {
 
 function pictureMenu(item: number, i: number, k: number, song: Song): MenuItem[] {
   return [
-    { label: "Fit to Slide", run: () => void fitPicture(item, i, k) },
+    { label: "Fill Slide", run: () => fitPicture(item, i, k) },
     { label: "Bring to Front", run: () => bringToFront(item, i, k), disabled: k === (song.slides[i].boxes?.length ?? 0) - 1 },
     { label: "Edit Slide…", run: () => editSlide(item, i), disabled: !editable(song) },
     "sep",
@@ -116,6 +118,8 @@ function itemMenu(item: number): MenuItem[] {
     { label: "Move Up", run: () => moveItem(item, item - 1), disabled: item === 0 },
     { label: "Move Down", run: () => moveItem(item, item + 1), disabled: item === last },
     "sep",
+    { label: "New Section Above", run: () => addSection(item) },
+    "sep",
     { label: "Remove from Playlist", danger: true, run: () => void removeItem(item) },
   ];
 }
@@ -130,6 +134,8 @@ function sectionMenu(li: HTMLElement, item: number): MenuItem[] {
     { label: "Move Up", run: () => moveItem(item, item - 1), disabled: item === 0 },
     { label: "Move Down", run: () => moveItem(item, item + 1), disabled: item === last },
     "sep",
+    { label: "New Section Above", run: () => addSection(item) },
+    "sep",
     { label: "Remove Section", danger: true, run: () => void removeItem(item) },
   ];
 }
@@ -137,11 +143,40 @@ function sectionMenu(li: HTMLElement, item: number): MenuItem[] {
 function songMenu(id: string): MenuItem[] {
   const song = songOf(id);
   if (!song) return [];
+  // Filing: one entry per other folder, plus a new folder and taking it out.
+  const folders = songFolderNames(lib).filter((f) => f !== song.folder);
+  const filing: MenuItem[] = [
+    ...folders.slice(0, 12).map((f) => ({ label: `Move to “${folderTitle(f)}”`, run: () => moveToFolder([id], f) })),
+    {
+      label: "Move to New Folder…",
+      run: () => {
+        const name = newFolder();
+        moveToFolder([id], name);
+      },
+    },
+    ...(song.folder ? [{ label: `Take Out of “${folderLeaf(song.folder)}”`, run: () => moveToFolder([id], "") }] : []),
+  ];
   return [
     { label: "Add to Playlist", run: () => addFromLibrary(id) },
     { label: "Edit…", run: () => $("library").querySelector<HTMLElement>(`[data-act="edit"][data-id="${CSS.escape(id)}"]`)?.click() },
+    { label: "Rename…", run: () => renameSongInPlace(id) },
+    "sep",
+    ...filing,
     "sep",
     { label: "Delete…", danger: true, run: () => void deleteSong(song) },
+  ];
+}
+
+function folderMenu(name: string): MenuItem[] {
+  return [
+    { label: "Open", run: () => openFolder(name) },
+    { label: "Rename…", run: () => renameFolderInPlace(name) },
+    { label: "New Folder Inside", run: () => void newFolder(name) },
+    { label: "New Folder Beside It", run: () => void newFolder(folderParent(name)) },
+    ...(folderParent(name) ? [{ label: "Move to the Top", run: () => moveFolder(name, "") }] : []),
+    "sep",
+    { label: "Delete Folder (keeps its songs)", danger: true, run: () => deleteFolder(name) },
+    { label: "Delete Folder and Its Songs…", danger: true, run: () => void deleteFolderAndSongs(name) },
   ];
 }
 
@@ -262,6 +297,10 @@ function menuFor(t: HTMLElement): MenuItem[] {
   if (head) return itemMenu(Number(head.dataset.i));
   const row = t.closest<HTMLElement>("#playlist li[data-i]");
   if (row) return lib.playlist[Number(row.dataset.i)]?.header ? sectionMenu(row, Number(row.dataset.i)) : itemMenu(Number(row.dataset.i));
+  if (t.closest("#playlist")) return [{ label: "New Section", run: () => addSection() }];
+  const folder = t.closest<HTMLElement>("#song-folders [data-folder]");
+  if (folder) return folderMenu(folder.dataset.folder!);
+  if (t.closest('#bin-side [data-bin="songs"], #bin-side .side-head')) return [{ label: "New Song Folder", run: () => void newFolder() }];
   const song = t.closest<HTMLElement>("#library li[data-id]");
   if (song) return songMenu(song.dataset.id!);
   const tile = t.closest<HTMLElement>("#media-grid .media-tile[data-id]");

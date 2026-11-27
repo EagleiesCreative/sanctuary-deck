@@ -33,6 +33,9 @@ async function ensureBible(): Promise<Bible | null> {
   return bible;
 }
 
+/** The translation in use, loading it first if needed (Spoken Scripture checks references against it). */
+export const currentBible = (): Promise<Bible | null> => ensureBible();
+
 /** Fills the translation picker; falls back to the bundled translation if the saved one is gone. */
 export async function renderBibleSelect(): Promise<void> {
   let names = [BUNDLED];

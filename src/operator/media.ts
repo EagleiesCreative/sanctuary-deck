@@ -9,76 +9,175 @@ import { $, esc, SVG, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, extOf, baseName, toast, p
 import { icon } from "../shared/icons";
 import { previewAudio } from "./audio";
 import { dropPicture } from "./slide-pictures";
-import { mediaLayer, showCamera, showMedia } from "./media-layer";
+import { mediaLayer, showLive, showMedia } from "./media-layer";
 import { cameraVideo, camerasSupported, listCameras, type CameraInfo } from "../shared/camera";
-import { deviceFor, INPUTS_EVENT, INPUTS_STORAGE, loadInputs, type VideoInput } from "../shared/inputs";
+import { deviceFor, feedFor, INPUTS_EVENT, INPUTS_STORAGE, kindOf, loadInputs, type FeedSource, type VideoInput } from "../shared/inputs";
+import { captureSources, colorBlock, feedImage } from "../shared/live";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { intoMediaFolder } from "./media-folder";
+import { setBin } from "./tabs";
 
 // ---------------------------------------------------------------- library: media
 
 // ---- live inputs: cameras and capture cards
 
-/** Closes the live thumbnails of the Live category (each one holds its device open). */
+/** Closes the live thumbnails of the Live category (each one holds its device or feed open). */
 let releaseThumbs: (() => void)[] = [];
 export function closeLiveThumbs(): void {
   releaseThumbs.forEach((r) => r());
   releaseThumbs = [];
 }
 
+/** What an input shows on this computer now, or why it can't. `null` = still looking. */
+type Resolved = { kind: "camera" | "feed" | "web" | "color"; path: string } | { problem: string } | null;
+
+interface Found {
+  cams: CameraInfo[] | null;
+  feeds: FeedSource[] | null;
+}
+
+function resolve(inp: VideoInput, found: Found): Resolved {
+  const kind = kindOf(inp);
+  if (kind === "web") return inp.deviceId ? { kind: "web", path: inp.deviceId } : { problem: "No address" };
+  if (kind === "color") return { kind: "color", path: inp.deviceId || "#000000" };
+  if (kind === "camera") {
+    if (!found.cams) return null;
+    const dev = deviceFor(inp, found.cams);
+    return dev ? { kind: "camera", path: dev.deviceId } : { problem: !inp.deviceId && !inp.deviceLabel ? "No device chosen" : "Not connected" };
+  }
+  if (!found.feeds) return null;
+  const src = feedFor(inp, found.feeds);
+  return src ? { kind: "feed", path: src.id } : { problem: kind === "window" ? "Window closed" : "Not found" };
+}
+
 /**
- * Video Inputs: one tile per input named in Preferences ▸ Inputs, with a moving thumbnail while its
- * device is plugged in, then a tile to add another. Clicking an input shows it on the media layer.
+ * Video Inputs: one tile per input (cameras, screens, windows, NDI, web pages, colours), with a
+ * moving thumbnail while it's available, then a tile to add another. Clicking one shows it on the
+ * media layer, behind the slides.
  */
 async function renderLive(host: HTMLElement): Promise<void> {
   const inputs = loadInputs();
+  const found: Found = { cams: null, feeds: null };
   // The tiles show at once; their devices (and the camera prompt, the first time) follow.
-  drawLiveTiles(host, inputs, null);
-  if (!inputs.length || !camerasSupported()) return;
-  const cams = await listCameras();
+  drawLiveTiles(host, inputs, found);
+  const kinds = new Set(inputs.map(kindOf));
+  const wantFeeds = kinds.has("screen") || kinds.has("window") || kinds.has("ndi");
+  const [cams, feeds] = await Promise.all([
+    kinds.has("camera") && camerasSupported() ? listCameras() : Promise.resolve([] as CameraInfo[]),
+    wantFeeds
+      ? captureSources(kinds.has("ndi") ? "all" : kinds.has("window") && kinds.has("screen") ? "all" : kinds.has("window") ? "windows" : "screens").then(
+          (s) => [...s.screens, ...s.windows, ...s.ndi],
+          () => [] as FeedSource[],
+        )
+      : Promise.resolve([] as FeedSource[]),
+  ]);
   if (ui.mediaFilter !== "live" || $("media-grid").hidden) return;
-  drawLiveTiles(host, inputs, cams);
+  drawLiveTiles(host, inputs, { cams, feeds });
 }
 
-/** `cams` null = still looking for the devices. */
-function drawLiveTiles(host: HTMLElement, inputs: VideoInput[], cams: CameraInfo[] | null): void {
-  const onAir = mediaLayer.view?.kind === "camera" ? mediaLayer.view.path : "";
-  const tiles = inputs.map((inp) => {
-    const dev = cams ? deviceFor(inp, cams) : undefined;
-    const state = dev ? "" : !inp.deviceId && !inp.deviceLabel ? "No device chosen" : cams ? "Not connected" : "Looking…";
-    return `<div class="media-tile live-tile${dev && dev.deviceId === onAir ? " on-air" : ""}${dev ? "" : " off"}" data-act="cam" data-cam="${esc(dev?.deviceId ?? "")}" data-label="${esc(inp.name)}" tabindex="0" role="button" aria-label="Show ${esc(inp.name)}" title="${dev ? "Click to show live behind the slides (media layer)" : `${state}: choose its device in Preferences ▸ Inputs`}">
-        <div class="pic live-pic">${state ? `<span class="live-state">${state}</span>` : ""}</div>
+function drawLiveTiles(host: HTMLElement, inputs: VideoInput[], found: Found): void {
+  const onAir = mediaLayer.view ? `${mediaLayer.view.kind}:${mediaLayer.view.path}` : "";
+  const resolved = inputs.map((inp) => resolve(inp, found));
+  const tiles = inputs.map((inp, n) => {
+    const r = resolved[n];
+    const ok = !!r && "kind" in r;
+    const state = r === null ? "Looking…" : "problem" in r ? r.problem : "";
+    const kind = kindOf(inp);
+    const where = kind === "camera" ? "choose its device in Preferences ▸ Inputs" : "set it up again in Display ▸ Inputs";
+    const web = kind === "web" && ok ? `<span class="live-web">${icon("globe", 18)}<span>${esc(hostOf(inp.deviceId))}</span></span>` : "";
+    return `<div class="media-tile live-tile${ok && `${r.kind}:${r.path}` === onAir ? " on-air" : ""}${ok ? "" : " off"}" data-act="cam" data-n="${n}" data-input="${esc(inp.id)}" data-label="${esc(inp.name)}" tabindex="0" role="button" aria-label="Show ${esc(inp.name)}" title="${ok ? "Click to show live behind the slides, or drag onto a slide to show it behind that slide" : `${state}: ${where}`}">
+        <div class="pic live-pic">${state ? `<span class="live-state">${esc(state)}</span>` : web}</div>
         <div class="cap">${esc(inp.name)}</div>
       </div>`;
   });
-  tiles.push(`<div class="media-tile add-tile" data-act="add-input" tabindex="0" role="button" aria-label="Add a video input" title="Set up a camera or capture card">
+  tiles.push(`<div class="media-tile add-tile" data-act="add-input" tabindex="0" role="button" aria-label="Add an input" title="Add a camera, screen, window, NDI source, web page or colour">
       <div class="pic add-pic">${SVG.plus}</div>
-      <div class="cap">Add Video Input</div>
+      <div class="cap">Add Input…</div>
     </div>`);
   host.innerHTML = tiles.join("");
+  liveTargets = resolved;
   closeLiveThumbs();
   host.querySelectorAll<HTMLElement>(".live-tile:not(.off)").forEach((tile) => {
-    const cam = cameraVideo(tile.dataset.cam!);
-    tile.querySelector(".pic")!.append(cam.el);
-    releaseThumbs.push(cam.release);
+    const r = resolved[Number(tile.dataset.n)];
+    if (!r || !("kind" in r) || r.kind === "web") return;
+    const live = r.kind === "camera" ? cameraVideo(r.path) : r.kind === "feed" ? feedImage(r.path, 320) : colorBlock(r.path);
+    tile.querySelector(".pic")!.append(live.el);
+    releaseThumbs.push(live.release);
+  });
+}
+
+/** What each drawn tile shows, by its index. */
+let liveTargets: Resolved[] = [];
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+};
+
+/** Finds what one input shows on this computer right now (its camera, feed, page or colour). */
+async function resolveNow(inp: VideoInput): Promise<Resolved> {
+  const kind = kindOf(inp);
+  const cams = kind === "camera" && camerasSupported() ? await listCameras() : [];
+  const feeds =
+    kind === "screen" || kind === "window" || kind === "ndi"
+      ? await captureSources(kind === "screen" ? "screens" : kind === "window" ? "windows" : "all").then(
+          (s) => [...s.screens, ...s.windows, ...s.ndi],
+          () => [] as FeedSource[],
+        )
+      : [];
+  return resolve(inp, { cams, feeds });
+}
+
+/** Shows a video input (by its id) on the media layer, as a slide that carries one goes live. Returns what it showed. */
+export async function showInput(id: string): Promise<string | null> {
+  const inp = loadInputs().find((x) => x.id === id);
+  if (!inp) {
+    toast("That video input was removed: drop another one on the slide");
+    return null;
+  }
+  const r = await resolveNow(inp);
+  if (!r || !("kind" in r)) {
+    toast(`“${inp.name}” can't be shown: ${r && "problem" in r ? r.problem : "not found"}`);
+    return null;
+  }
+  showLive(r.kind, r.path, inp.name);
+  return r.path;
+}
+
+/** Opens the Inputs window (Display ▸ Inputs…). */
+export function openInputs(): void {
+  void invoke("open_inputs").catch((err: unknown) => {
+    console.error("open inputs", err);
+    toast("The Inputs window couldn't be opened");
   });
 }
 
 export function renderMedia(): void {
   closeLiveThumbs();
   const count = (k: typeof ui.mediaFilter) => (k === "all" ? lib.media.length : lib.media.filter((m) => m.kind === k).length);
-  $("count-media").textContent = lib.media.length ? String(lib.media.length) : "";
-  $("media-cats").innerHTML = (
-    [
-      ["all", "All"],
-      ["image", "Images"],
-      ["video", "Videos"],
-      ["audio", "Audio"],
-      ["live", "Video Inputs"],
-    ] as const
-  )
-    .map(([k, label]) => `<button data-act="cat" data-cat="${k}" aria-selected="${ui.mediaFilter === k}">${label}${k === "live" ? "" : ` ${count(k)}`}</button>`)
+  // The list beside the bin (bottom-left): one row per kind, marked while Media is showing.
+  const showing = !$("media-grid").hidden;
+  const kinds = [
+    ["all", "All Media", "layers"],
+    ["image", "Images", "image"],
+    ["video", "Videos", "film"],
+    ["audio", "Audio", "music"],
+    ["live", "Video Inputs", "camera"],
+  ] as const;
+  $("media-cats").innerHTML = kinds
+    .map(([k, label, ico]) => {
+      const n = k === "live" ? loadInputs().length : count(k);
+      const cur = showing && ui.mediaFilter === k;
+      return `<button type="button" class="side-row${cur ? " active" : ""}" data-act="cat" data-cat="${k}" aria-current="${cur}">${icon(ico, 14)}<span class="grow">${label}</span><span class="side-count">${n || ""}</span></button>`;
+    })
     .join("");
+  if (showing) $("bin-name").textContent = kinds.find(([k]) => k === ui.mediaFilter)?.[1] ?? "Media";
+  // The grid is drawn when Media is open (setBin redraws it then).
+  if (!showing) return;
 
   const host = $("media-grid");
   if (ui.mediaFilter === "live") {
@@ -144,11 +243,12 @@ export function addMediaPaths(paths: string[], name?: string): number {
 
 /**
  * Media dropped on a playlist slide always ends up inside that slide, never as a playlist item of
- * its own: a picture is placed in the slide where it was dropped (slide-pictures.ts), a sound plays
- * with the slide, and a video plays behind it and the next slides (mediaCueAt).
+ * its own: a picture fills the slide behind its words (slide-pictures.ts), a sound plays
+ * with the slide, and a video plays behind that slide (mediaCueAt).
  */
-function dropOnSlide(item: number, i: number, id: string, at: { x: number; y: number } | null): void {
+function dropOnSlide(item: number, i: number, id: string): void {
   const song = itemSong(item);
+  if (id.startsWith(INPUT_DRAG)) return dropInput(item, i, id.slice(INPUT_DRAG.length), false);
   const m = lib.media.find((x) => x.id === id);
   if (!song || !song.slides[i] || !m) return;
   if (song.kind === "media" || song.kind === "audio") {
@@ -156,7 +256,7 @@ function dropOnSlide(item: number, i: number, id: string, at: { x: number; y: nu
     return;
   }
   if (m.kind === "image") {
-    void dropPicture(item, i, m, at ?? { x: 50, y: 50 });
+    dropPicture(item, i, m);
     return;
   }
   if (m.kind === "audio") {
@@ -169,11 +269,36 @@ function dropOnSlide(item: number, i: number, id: string, at: { x: number; y: nu
   song.slides[i].media = { id: m.id, kind: m.kind, path: m.path, name: m.name };
   persist();
   renderStack();
-  let carried = 0;
-  for (let k = i + 1; k < song.slides.length && !song.slides[k].media; k++) carried++;
-  toast(`“${m.name}” goes behind slide ${i + 1}${carried ? ` and the next ${plural(carried, "slide")}` : ""}`);
+  toast(`“${m.name}” goes behind slide ${i + 1}`);
   // Already on air at or after that slide: show it now.
   if (live.item === item && liveOnShown() && mediaCueAt(song, live.slide)?.from === i) showMedia({ ...m, path: localPath(m.path) });
+}
+
+/** Drags from the Video Inputs grid carry this before the input's id. */
+const INPUT_DRAG = "input:";
+
+/**
+ * A video input dropped on a slide shows behind it and the next slides, like a video; dropped
+ * beside the slides (`asNew`), it becomes a new slide at `i`.
+ */
+function dropInput(item: number, i: number, inputId: string, asNew: boolean): void {
+  const song = itemSong(item);
+  const inp = loadInputs().find((x) => x.id === inputId);
+  if (!song || !inp) return;
+  if (song.kind === "media" || song.kind === "audio") {
+    toast("Drop it on a slide of a song, scripture or presentation");
+    return;
+  }
+  const media = { kind: "input" as const, path: inp.id, name: inp.name };
+  if (asNew) {
+    song.slides.splice(i, 0, { id: uid(), label: "Video", text: "", media });
+    if (live.item === item && live.slide >= i) live.slide++;
+  } else if (song.slides[i]) song.slides[i].media = media;
+  else return;
+  persist();
+  renderStack();
+  toast(asNew ? `“${inp.name}” is now slide ${i + 1} of ${song.title}` : `“${inp.name}” goes behind slide ${i + 1}`);
+  if (live.item === item && liveOnShown() && mediaCueAt(song, live.slide)?.from === i) void showInput(inp.id);
 }
 
 /** Where a new slide would go in a presentation's slides for a point: before the first card after it. */
@@ -191,6 +316,7 @@ function insertIndexAt(pres: HTMLElement, x: number, y: number): number {
  * (never a playlist item of its own): a picture inside it, a video behind it, or a sound with it.
  */
 function dropNewSlide(item: number, at: number, id: string): void {
+  if (id.startsWith(INPUT_DRAG)) return dropInput(item, at, id.slice(INPUT_DRAG.length), true);
   const song = itemSong(item);
   const m = lib.media.find((x) => x.id === id);
   if (!song || !m) return;
@@ -206,7 +332,7 @@ function dropNewSlide(item: number, at: number, id: string): void {
   // The slide on air keeps its place.
   if (live.item === item && live.slide >= at) live.slide++;
   if (m.kind === "image") {
-    void dropPicture(item, at, m, "fit");
+    dropPicture(item, at, m);
     return;
   }
   persist();
@@ -215,7 +341,7 @@ function dropNewSlide(item: number, at: number, id: string): void {
 }
 
 /**
- * Drag a picture or video from the Media grid onto a slide. Done with pointer events, not HTML
+ * Drag a picture, video or video input from the Media grid onto a slide. Done with pointer events, not HTML
  * drag-and-drop, which doesn't fire inside the window on Windows while file drops are on.
  */
 function initMediaDrag(): void {
@@ -235,7 +361,7 @@ function initMediaDrag(): void {
   };
   let swallowClick = false;
 
-  const end = (drop: boolean, e?: PointerEvent): void => {
+  const end = (drop: boolean): void => {
     const d = drag;
     drag = null;
     if (!d?.ghost) return;
@@ -248,16 +374,17 @@ function initMediaDrag(): void {
     window.setTimeout(() => (swallowClick = false), 0);
     if (drop && !d.over && d.pres && d.at !== undefined) return dropNewSlide(Number(d.pres.id.replace("pres-", "")), d.at, d.id);
     if (!drop || !d.over) return;
-    // Where on the slide it was dropped, in % of the slide.
-    const r = d.over.querySelector(".thumb")?.getBoundingClientRect();
-    const at = e && r && r.width ? { x: ((e.clientX - r.left) / r.width) * 100, y: ((e.clientY - r.top) / r.height) * 100 } : null;
-    dropOnSlide(Number(d.over.dataset.item), Number(d.over.dataset.i), d.id, at);
+    dropOnSlide(Number(d.over.dataset.item), Number(d.over.dataset.i), d.id);
   };
 
   grid.addEventListener("pointerdown", (e) => {
     const t = e.target as HTMLElement;
     const tile = t.closest<HTMLElement>(".media-tile");
     if (e.button !== 0 || !tile || t.closest("button")) return;
+    if (tile.dataset.input) {
+      drag = { id: INPUT_DRAG + tile.dataset.input, name: tile.dataset.label ?? "Input", x: e.clientX, y: e.clientY };
+      return;
+    }
     const m = lib.media.find((x) => x.id === tile.dataset.id);
     if (m) drag = { id: m.id, name: m.name, x: e.clientX, y: e.clientY };
   });
@@ -293,7 +420,7 @@ function initMediaDrag(): void {
       else if (e.clientY > r.bottom - 36 && e.clientY < r.bottom + 10) stack.scrollTop += 14;
     }
   });
-  window.addEventListener("pointerup", (e) => end(true, e));
+  window.addEventListener("pointerup", () => end(true));
   window.addEventListener("pointercancel", () => end(false));
   window.addEventListener("keydown", (e) => e.key === "Escape" && end(false));
   grid.addEventListener(
@@ -307,6 +434,8 @@ function initMediaDrag(): void {
   );
 }
 
+const SIZE_KEY = "stagecast.mediaSize";
+
 /** Wires this module's controls. Called once from main.ts, in the original order. */
 export function initMedia(): void {
   initMediaDrag();
@@ -315,20 +444,31 @@ export function initMedia(): void {
     if (ui.mediaFilter === "live" && !$("media-grid").hidden) renderMedia();
   };
   void listen(INPUTS_EVENT, inputsChanged);
+  // "Show" in the Inputs window puts that input on the media layer.
+  void listen<{ kind: "camera" | "feed" | "web" | "color"; path: string; label: string }>("show-input", (e) => {
+    const { kind, path, label } = e.payload;
+    if (!["camera", "feed", "web", "color"].includes(kind) || typeof path !== "string") return;
+    showLive(kind, path, String(label || "Input"));
+    inputsChanged();
+  });
   window.addEventListener("storage", (e) => e.key === INPUTS_STORAGE && inputsChanged());
   navigator.mediaDevices?.addEventListener?.("devicechange", inputsChanged);
 
   delegate($("media-grid"), "click", (act, el, ev) => {
     if (act === "add-input") {
-      openPrefs("inputs:setup");
+      openInputs();
       return;
     }
     if (act === "cam") {
-      if (!el.dataset.cam) {
-        openPrefs("inputs:setup");
+      const n = Number(el.dataset.n);
+      const r = liveTargets[n];
+      if (!r || !("kind" in r)) {
+        // Not available: walk to where it's set up (cameras in Preferences, the rest in Inputs).
+        if (kindOf(loadInputs()[n] ?? { id: "", name: "", deviceId: "", deviceLabel: "" }) === "camera") openPrefs("inputs:setup");
+        else openInputs();
         return;
       }
-      showCamera(el.dataset.cam, el.dataset.label ?? "Camera");
+      showLive(r.kind, r.path, el.dataset.label ?? "Input");
       $("media-grid").querySelectorAll(".live-tile").forEach((t) => t.classList.toggle("on-air", t === el));
       return;
     }
@@ -355,7 +495,24 @@ export function initMedia(): void {
   delegate($("media-cats"), "click", (act, el) => {
     if (act === "cat") {
       ui.mediaFilter = el.dataset.cat as typeof ui.mediaFilter;
-      renderMedia();
+      setBin("media");
+    }
+  });
+  // Thumbnail size, remembered on this computer.
+  const size = $<HTMLInputElement>("media-size");
+  const applySize = (): void => $("media-grid").style.setProperty("--media-min", `${size.value}px`);
+  try {
+    size.value = localStorage.getItem(SIZE_KEY) ?? size.value;
+  } catch {
+    /* default size */
+  }
+  applySize();
+  size.addEventListener("input", () => {
+    applySize();
+    try {
+      localStorage.setItem(SIZE_KEY, size.value);
+    } catch {
+      /* lasts until restart */
     }
   });
 }

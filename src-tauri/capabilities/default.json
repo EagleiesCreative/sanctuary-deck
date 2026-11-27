@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the operator, preferences, layout and output windows",
-  "windows": ["main", "prefs", "layout", "output-*"],
+  "description": "Capability for the operator, preferences, layout, inputs and output windows",
+  "windows": ["main", "prefs", "layout", "inputs", "output-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

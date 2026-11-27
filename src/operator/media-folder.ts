@@ -80,7 +80,7 @@ function usedPaths(): string[] {
   for (const s of lib.songs) {
     for (const bg of [s.bg, ...s.slides.map((sl) => sl.bg)]) if (bg && "path" in bg) paths.add(bg.path);
     for (const sl of s.slides) if (sl.audio) paths.add(sl.audio.path);
-    for (const sl of s.slides) if (sl.media) paths.add(sl.media.path);
+    for (const sl of s.slides) if (sl.media && sl.media.kind !== "input") paths.add(sl.media.path);
   }
   for (const o of lib.overlays) paths.add(o.path);
   return [...paths];
@@ -130,7 +130,7 @@ export async function gatherMedia(): Promise<void> {
   for (const s of lib.songs) {
     for (const holder of [s, ...s.slides]) if (holder.bg && "path" in holder.bg) holder.bg = { ...holder.bg, path: at(holder.bg.path) };
     for (const sl of s.slides) if (sl.audio) sl.audio = { ...sl.audio, path: at(sl.audio.path) };
-    for (const sl of s.slides) if (sl.media) sl.media = { ...sl.media, path: at(sl.media.path) };
+    for (const sl of s.slides) if (sl.media && sl.media.kind !== "input") sl.media = { ...sl.media, path: at(sl.media.path) };
   }
   persist();
   const skipped = all.length - todo.length;

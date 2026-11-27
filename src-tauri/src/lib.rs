@@ -1,4 +1,7 @@
 mod audio;
+mod feeds;
+mod listen;
+mod models;
 mod ndi;
 mod remote;
 mod shared;
@@ -44,7 +47,15 @@ fn with_shared<T>(
 }
 // Role names must not contain '-': output labels are split on it (see `parse_output_label`).
 const ROLES: [&str; 5] = ["audience", "stage", "stream", "key", "chroma"];
-const PREFS_TABS: [&str; 7] = ["general", "displays", "inputs", "streaming", "audio", "library", "remote"];
+const PREFS_TABS: [&str; 7] = [
+    "general",
+    "displays",
+    "inputs",
+    "streaming",
+    "audio",
+    "library",
+    "remote",
+];
 static FONTS: OnceLock<Vec<String>> = OnceLock::new();
 
 #[derive(Serialize)]
@@ -353,6 +364,50 @@ async fn open_layout(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens the Inputs window (screens, windows, NDI, web pages and colours to show), or brings it forward.
+#[tauri::command]
+async fn open_inputs(app: AppHandle) -> Result<(), String> {
+    let _guard = PREFS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(win) = app.get_webview_window("inputs") {
+        win.show().map_err(|e| e.to_string())?;
+        win.set_focus().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let win = WebviewWindowBuilder::new(&app, "inputs", WebviewUrl::App("inputs.html".into()))
+        .title("Sanctuary Deck — Inputs")
+        .inner_size(820.0, 540.0)
+        .min_inner_size(600.0, 380.0)
+        .center()
+        .build()
+        .map_err(|e| e.to_string())?;
+    style_titlebar(&win);
+    Ok(())
+}
+
+/// Where live inputs (screens, windows, NDI) are served for every window: `http://127.0.0.1:<port>`.
+#[tauri::command]
+async fn feeds_base() -> Result<String, String> {
+    feeds::base().await
+}
+
+/// Screens, windows and NDI sources that can be shown; `kind` is screens | windows | ndi | all.
+#[tauri::command]
+async fn capture_sources(kind: String) -> Result<feeds::Sources, String> {
+    blocking(move || Ok(feeds::list(&kind))).await
+}
+
+/// The feed id for a web page, so the NDI and stream outputs can draw it (see feeds.rs).
+#[tauri::command]
+fn web_feed(url: String) -> Result<String, String> {
+    feeds::web_feed(&url)
+}
+
+/// Why a live input isn't showing (no permission, window closed, source gone), if it failed.
+#[tauri::command]
+fn feed_problem(id: String) -> Option<String> {
+    feeds::problem(&id)
+}
+
 /// Audio output devices (Preferences ▸ Audio), the system default first.
 #[tauri::command]
 async fn audio_devices() -> Result<Vec<audio::DeviceInfo>, String> {
@@ -532,6 +587,189 @@ async fn media_copy_in(folder: String, path: String) -> Result<String, String> {
     .await
 }
 
+#[derive(serde::Serialize)]
+struct TextFile {
+    path: String,
+    /// The folder it was found in, when it came from a dropped or chosen folder.
+    folder: Option<String>,
+}
+
+const TEXT_EXTS: &[&str] = &["txt", "md", "text"];
+/// A folder import stops here, so a mistaken pick (a whole drive) can't hang the app.
+const MAX_FOLDER_FILES: usize = 2000;
+const MAX_FOLDER_DEPTH: usize = 4;
+
+/// `folder` is the path of `dir` from the folder that was picked, its name first ("Choir Songs/Hymns").
+fn collect_text_files(dir: &std::path::Path, folder: &str, depth: usize, out: &mut Vec<TextFile>) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        if out.len() >= MAX_FOLDER_FILES {
+            return;
+        }
+        let hidden = p
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+        if hidden {
+            continue;
+        }
+        if p.is_dir() {
+            if depth < MAX_FOLDER_DEPTH {
+                // "/" separates folders in Sanctuary, so a name can't contain one.
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().replace('/', "-"))
+                    .unwrap_or_default();
+                collect_text_files(&p, &format!("{folder}/{name}"), depth + 1, out);
+            }
+        } else if p
+            .extension()
+            .is_some_and(|e| TEXT_EXTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+        {
+            out.push(TextFile {
+                path: p.to_string_lossy().into_owned(),
+                folder: Some(folder.to_string()),
+            });
+        }
+    }
+}
+
+/// Text files to import: each folder among `paths` is searched (with its subfolders) for .txt/.md
+/// files, each found with the name of the folder it sits in; plain files pass through.
+#[tauri::command]
+async fn text_files_in(paths: Vec<String>) -> Result<Vec<TextFile>, String> {
+    blocking(move || {
+        let mut out = Vec::new();
+        for p in paths {
+            let path = std::path::Path::new(&p);
+            if path.is_dir() {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().replace('/', "-"))
+                    .unwrap_or_else(|| "Imported".into());
+                collect_text_files(path, &name, 0, &mut out);
+            } else {
+                out.push(TextFile {
+                    path: p,
+                    folder: None,
+                });
+            }
+        }
+        Ok(out)
+    })
+    .await
+}
+
+// ---------------------------------------------------------------- Spoken Scripture
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelList {
+    models: Vec<models::ModelState>,
+    /// The one to offer first: Accurate (reads Indonesian verse numbers reliably).
+    recommended: &'static str,
+}
+
+/// The speech models and which are on this computer.
+#[tauri::command]
+fn model_list(app: AppHandle) -> Result<ModelList, String> {
+    Ok(ModelList {
+        models: models::list(&data_dir(&app)?),
+        recommended: "accurate",
+    })
+}
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModelProgress {
+    id: String,
+    done: u64,
+    total: u64,
+}
+
+/// Downloads a speech model, sending `model-progress` events as it goes.
+#[tauri::command]
+async fn model_download(app: AppHandle, id: String) -> Result<(), String> {
+    let data = data_dir(&app)?;
+    blocking(move || {
+        let progress = |done: u64, total: u64| {
+            let _ = app.emit(
+                "model-progress",
+                ModelProgress {
+                    id: id.clone(),
+                    done,
+                    total,
+                },
+            );
+        };
+        models::download(&data, &id, &progress).map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+fn model_cancel() {
+    models::cancel();
+}
+
+/// Copies a model file someone already has (when downloads are blocked). Returns its id.
+#[tauri::command]
+async fn model_import(app: AppHandle, path: String) -> Result<String, String> {
+    let data = data_dir(&app)?;
+    blocking(move || models::import(&data, std::path::Path::new(&path)).map(str::to_string)).await
+}
+
+#[tauri::command]
+async fn model_remove(app: AppHandle, id: String) -> Result<(), String> {
+    listen::stop();
+    let data = data_dir(&app)?;
+    blocking(move || models::remove(&data, &id)).await
+}
+
+/// Starts listening on an input (none = the default), with a downloaded model and language ("id"/"en").
+#[tauri::command]
+async fn listen_start(
+    app: AppHandle,
+    device: Option<String>,
+    model: String,
+    lang: String,
+    hint: String,
+) -> Result<listen::Status, String> {
+    let data = data_dir(&app)?;
+    let path = models::installed_path(&data, &model).ok_or("NO_MODEL")?;
+    let lang = if lang == "en" { "en" } else { "id" }.to_string();
+    let hint: String = hint.chars().take(1000).collect();
+    blocking(move || {
+        listen::start(
+            app,
+            listen::Args {
+                device,
+                model: path,
+                lang,
+                hint,
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn listen_stop() -> Result<(), String> {
+    blocking(|| {
+        listen::stop();
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+fn listen_status() -> listen::Status {
+    listen::status()
+}
+
 /// Which of these files exist on this computer (media named by songs from another computer).
 #[tauri::command]
 async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, String> {
@@ -645,7 +883,9 @@ async fn stream_start(args: stream::StreamArgs) -> Result<stream::StreamStatus, 
 
 #[tauri::command]
 async fn stream_stop() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(stream::stop).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(stream::stop)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -656,7 +896,9 @@ fn stream_status(ffmpeg_path: Option<String>) -> stream::StreamStatus {
 /// Audio inputs, for the live stream's sound (Preferences ▸ Streaming).
 #[tauri::command]
 async fn audio_inputs() -> Result<Vec<audio::DeviceInfo>, String> {
-    tauri::async_runtime::spawn_blocking(audio::input_devices).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(audio::input_devices)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Saves raw bytes (a pasted or extracted image) into the app's media folder and returns the path.
@@ -858,6 +1100,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&item("import_media", "Images and Videos…", None)?)
         .item(&item("import_pptx", "PowerPoint Presentation…", None)?)
         .item(&item("import_text", "Text File…", None)?)
+        .item(&item("import_folder", "Folder of Text Files…", None)?)
         .item(&item("import_bible", "Bible Translation…", None)?)
         .separator()
         .item(&item(
@@ -918,12 +1161,18 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&item("clear_text", "Clear Text", None)?)
         .item(&item("clear_all", "Clear All", None)?)
         .separator()
+        .item(&item(
+            "listen",
+            "Listen for Scripture",
+            Some("CmdOrCtrl+Shift+J"),
+        )?)
         .item(&item("macros", "Macros…", None)?)
         .build()?;
 
     let display = SubmenuBuilder::new(app, "Display")
         .item(&item("displays", "Displays…", Some("CmdOrCtrl+Shift+D"))?)
         .item(&item("layout", "Layout…", Some("CmdOrCtrl+Shift+L"))?)
+        .item(&item("inputs", "Inputs…", Some("CmdOrCtrl+Shift+I"))?)
         .item(&item("close_outputs", "Close All Outputs", None)?)
         .separator()
         .item(&item("remote", "Phone Remote…", None)?)
@@ -978,6 +1227,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let handle = app.handle();
+            feeds::init(handle);
             // Audio engine events go to every window (the operator plays the next track; Preferences shows the device).
             let events = handle.clone();
             audio::init(move |e| match e {
@@ -1028,6 +1278,11 @@ pub fn run() {
             close_all_outputs,
             open_prefs,
             open_layout,
+            open_inputs,
+            feeds_base,
+            capture_sources,
+            feed_problem,
+            web_feed,
             list_fonts,
             save_media,
             load_library,
@@ -1053,6 +1308,15 @@ pub fn run() {
             shared_delete,
             shared_resolve,
             paths_exist,
+            text_files_in,
+            model_list,
+            model_download,
+            model_cancel,
+            model_import,
+            model_remove,
+            listen_start,
+            listen_stop,
+            listen_status,
             media_index,
             media_copy_in,
             audio_set_output,
@@ -1065,6 +1329,43 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_text_files_with_their_folder() {
+        let root =
+            std::env::temp_dir().join(format!("sanctuary-folder-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("Hymns")).unwrap();
+        std::fs::write(root.join("Welcome.txt"), "a").unwrap();
+        std::fs::write(root.join("notes.pdf"), "a").unwrap();
+        std::fs::write(root.join(".hidden.txt"), "a").unwrap();
+        std::fs::write(root.join("Hymns").join("Amazing Grace.TXT"), "a").unwrap();
+        let mut out = Vec::new();
+        let top = root.file_name().unwrap().to_string_lossy().into_owned();
+        super::collect_text_files(&root, &top, 0, &mut out);
+        let got: Vec<(String, Option<String>)> = out
+            .iter()
+            .map(|f| {
+                let name = std::path::Path::new(&f.path)
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                (name, f.folder.clone())
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (
+                    "Amazing Grace.TXT".to_string(),
+                    Some(format!("{top}/Hymns"))
+                ),
+                ("Welcome.txt".to_string(), Some(top)),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn percent_decoding_restores_folder_names() {
         assert_eq!(

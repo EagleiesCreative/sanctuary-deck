@@ -15,17 +15,17 @@ import { initReflow } from "./editor/reflow";
 import { initObjects, showFrameNumbers } from "./editor/objects";
 import { cancelEditor, editSelected, setEdView, openEditor, saveEditor, deleteEditing, refreshEditor, selectSlide, splitSlide, mergeNext, applyStyle, applyBg, pickBackground, lyricsToDraft, renderReflowPreview, insertTag } from "./editor/split";
 import { setBin, setModeTabs, setItab } from "./tabs";
-import { pickAndImport, importClipboard, pasteImage } from "./import-dialog";
+import { pickAndImport, importClipboard, pasteImage, importFolder } from "./import-dialog";
 import { openPrefs, selectItem, renderPlaylist, refreshOutputs, renderStack } from "./show-view";
 import { initOutputs } from "./outputs";
-import { moveItem, removeItem, addFromLibrary } from "./playlist";
+import { moveItem, removeItem, addFromLibrary, addSection } from "./playlist";
 import { clearMedia } from "./media-layer";
 import { goLive, next, prev, toggleBlackout, toggleClear, clearAll, clearSlide, clearProps } from "./navigation";
 import { renderLibrary } from "./library";
 import { importMedia } from "./media";
 import { remember, burst, hist, redoEdit, undoEdit } from "./editor/undo";
 import { renderFormat, openFontPop, closeFontPop, fp, renderFontList, fontMatches, chooseFont } from "./editor/fonts";
-import { toggleStyle, applyPreset, pst, renderPresets, deletePreset, saveNewPreset, updateActivePreset } from "./editor/presets";
+import { toggleStyle, applyPreset, pst, renderPresets, deletePreset, saveNewPreset, updateActivePreset, watchPresetGrid } from "./editor/presets";
 import { push, initPreviewPicker } from "./frame";
 import { initStream } from "./stream";
 import { intoMediaFolderOne } from "./media-folder";
@@ -123,6 +123,7 @@ export function initWiring(): void {
   initPreviewPicker();
   $("btn-prefs").addEventListener("click", () => openPrefs("general"));
   // sidebar playlist
+  $("btn-new-section").addEventListener("click", () => addSection());
   delegate($("playlist"), "click", (act, el, ev) => {
     const i = Number(el.dataset.i);
     if (act !== "select") ev.stopPropagation();
@@ -214,6 +215,7 @@ export function initWiring(): void {
     renderLibrary();
   });
   $("btn-paste-song").addEventListener("click", () => void importClipboard());
+  $("btn-import-folder").addEventListener("click", () => void importFolder());
   $("btn-keys").addEventListener("click", openKeys);
   $("btn-import-pptx").addEventListener("click", () => void pickAndImport("PowerPoint", PPTX_EXT));
   $("btn-import-media").addEventListener("click", () => void importMedia());
@@ -574,6 +576,7 @@ export function initWiring(): void {
     } else if (e.key === "Escape") closeNewPreset();
   });
   $("pr-update").addEventListener("click", updateActivePreset);
+  watchPresetGrid();
   // Reflow view
   initReflow();
   document.querySelectorAll<HTMLElement>(".tag[data-tag]").forEach((b) => b.addEventListener("click", () => insertTag(b.dataset.tag!)));

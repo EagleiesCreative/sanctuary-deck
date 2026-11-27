@@ -209,7 +209,7 @@ export function outputSize(o: OutputConfig, display?: { width: number; height: n
 /** True when an output shows a video (so NDI has to send every frame, not just changes). */
 export function showsVideo(o: OutputConfig, f: { bg: { kind: string }; media?: { kind: string } | null; blackout: boolean }): boolean {
   if (o.view !== "show" || f.blackout) return false;
-  return (o.layers.media && (f.media?.kind === "video" || f.media?.kind === "camera")) || (o.layers.background && f.bg.kind === "video");
+  return (o.layers.media && (f.media?.kind === "video" || f.media?.kind === "camera" || f.media?.kind === "feed")) || (o.layers.background && f.bg.kind === "video");
 }
 
 /** A readable display name: Windows' "\\.\DISPLAY2" and macOS's "Monitor #41059" say nothing to people. */

@@ -103,7 +103,9 @@ export async function listCameras(): Promise<CameraInfo[]> {
   }
   cameraProblem = "";
   let devices = await navigator.mediaDevices.enumerateDevices();
-  if (devices.some((d) => d.kind === "videoinput" && !d.label)) {
+  // Before access is allowed the system lists cameras without names, or (the Mac's web view) none
+  // at all: either way, ask, which shows the system's prompt the first time.
+  if (!devices.some((d) => d.kind === "videoinput" && d.label)) {
     try {
       // Waits for the person to answer the system's prompt, but not for ever.
       const ask = navigator.mediaDevices.getUserMedia({ video: true, audio: false });

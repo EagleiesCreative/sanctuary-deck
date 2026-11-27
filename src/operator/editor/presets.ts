@@ -1,11 +1,11 @@
-import { VALIGN } from "../../shared/render";
+import { applyTheme, fit, placeFrame, VALIGN } from "../../shared/render";
 import { uid } from "../../shared/store";
-import { type TextPreset, type Theme, DEFAULT_BG } from "../../shared/types";
+import { type BoxFrame, type Song, type TextPreset, type Theme, DEFAULT_BG } from "../../shared/types";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { lib, persist } from "../state";
+import { frameFor, lib, persist } from "../state";
 import { ed, curSlide, MAIN, scopeTheme, extraBox, scopeSlides, targetTheme } from "./editor";
 import { $, esc, SVG, toast } from "../dom";
-import { thumbStyle, textStyle } from "../show-view";
+import { thumbStyle } from "../show-view";
 import { remember } from "./undo";
 import { refreshEditor, applyStyle } from "./split";
 import { push } from "../frame";
@@ -16,6 +16,17 @@ const presetById = (id: string | undefined): TextPreset | undefined => (id ? lib
 /** The preset in effect at the chosen scope: a slide follows its own preset, else the presentation's. */
 const scopePresetId = (): string | undefined => (ed.scope === "slide" ? (curSlide()?.presetId ?? ed.draft.presetId) : ed.draft.presetId);
 const sameStyle = (a: Theme, b: Theme): boolean => (Object.keys(b) as (keyof Theme)[]).every((k) => a[k] === b[k]);
+const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.05;
+const sameFrame = (a: BoxFrame | undefined, b: BoxFrame | undefined): boolean =>
+  !a || !b ? !a && !b : near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
+const copyFrame = (f: BoxFrame | undefined): BoxFrame | undefined => (f ? { x: f.x, y: f.y, w: f.w, h: f.h } : undefined);
+
+/** Gives a slide the preset's text position (or the standard one). */
+function placeLikePreset(s: Song["slides"][number], p: TextPreset): void {
+  const f = copyFrame(p.frame);
+  if (f) s.frame = f;
+  else delete s.frame;
+}
 /** State other modules change; a module-level `let` can't be reassigned from outside. */
 export const pst = {
   renamingPreset: "",
@@ -27,11 +38,12 @@ export function renderPresets(): void {
   const isMain = ed.selBox === MAIN;
   const activeId = isMain ? scopePresetId() : undefined;
   const active = presetById(activeId);
-  const modified = !!active && !sameStyle(scopeTheme(), active.style);
+  const modified = !!active && (!sameStyle(scopeTheme(), active.style) || !sameFrame(frameFor(ed.draft, sl), active.frame));
   $("pr-state").textContent = !isMain ? "Click a preset to style this box" : active ? `${active.name}${modified ? " · modified" : ""}` : "Custom style";
   $("pr-update").hidden = !active || !modified;
   const bg = sl?.bg ?? ed.draft.bg ?? DEFAULT_BG;
-  const sample = (sl?.text.trim() || "Sample text").split("\n").slice(0, 2).join("\n");
+  // The slide's own words, drawn exactly as a screen would: same size, weight, box and fitting.
+  const sample = sl?.text.trim() || "Sample text";
   $("pr-grid").innerHTML = lib.presets
     .map((p) => {
       const name =
@@ -39,7 +51,7 @@ export function renderPresets(): void {
           ? `<input class="pr-rename" value="${esc(p.name)}" aria-label="Preset name" />`
           : `<span class="pr-name">${esc(p.name)}</span>`;
       return `<div class="pr-tile${p.id === activeId ? " on" : ""}" role="listitem">
-        <div class="pr-sample" data-act="pr-apply" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Apply ${esc(p.name)}" style="${thumbStyle(bg)};align-items:${VALIGN[p.style.valign]}"><span style="${textStyle(p.style)}">${esc(sample)}</span></div>
+        <div class="pr-sample" data-act="pr-apply" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Apply ${esc(p.name)}" style="${thumbStyle(bg)}"><div class="pr-box" data-pr="${esc(p.id)}"><div class="pr-inner">${esc(sample)}</div></div></div>
         ${name}
         <div class="pr-tools">
           <span data-act="pr-rename" data-id="${esc(p.id)}" role="button" tabindex="0" title="Rename" aria-label="Rename ${esc(p.name)}">${SVG.pencil}</span>
@@ -49,6 +61,7 @@ export function renderPresets(): void {
     })
     .join("");
 
+  drawPresetSamples();
   const input = $("pr-grid").querySelector<HTMLInputElement>(".pr-rename");
   if (!input) return;
   input.focus();
@@ -75,6 +88,36 @@ export function renderPresets(): void {
   input.addEventListener("blur", () => finish(true));
 }
 
+/** Styles, places and fits each tile's text the way render.ts does on a screen. */
+function drawPresetSamples(): void {
+  $("pr-grid")
+    .querySelectorAll<HTMLElement>(".pr-box[data-pr]")
+    .forEach((box) => {
+      const p = presetById(box.dataset.pr);
+      const inner = box.firstElementChild as HTMLElement | null;
+      if (!p || !inner) return;
+      applyTheme(inner, p.style);
+      box.style.alignItems = VALIGN[p.style.valign ?? "middle"];
+      placeFrame(box, p.frame);
+      fit(box, inner, p.style.size);
+    });
+}
+
+// Tiles drawn while the panel was hidden have no size to fit into; fit them once it shows.
+let fitWatch: ResizeObserver | null = null;
+export function watchPresetGrid(): void {
+  if (fitWatch || typeof ResizeObserver === "undefined") return;
+  let lastW = 0;
+  fitWatch = new ResizeObserver((entries) => {
+    const w = Math.round(entries[0]?.contentRect.width ?? 0);
+    if (w && w !== lastW) {
+      lastW = w;
+      drawPresetSamples();
+    }
+  });
+  fitWatch.observe($("pr-grid"));
+}
+
 /** Links the slide (or the whole presentation) to a preset, dropping overrides so it looks exactly like it. */
 export function applyPreset(id: string): void {
   remember();
@@ -87,10 +130,12 @@ export function applyPreset(id: string): void {
     return;
   }
   const sl = curSlide();
+  const p = presetById(id);
   if (ed.scope === "slide" && sl) {
     for (const s of scopeSlides()) {
       s.presetId = id;
       delete s.style;
+      if (p) placeLikePreset(s, p);
     }
   } else {
     ed.draft.presetId = id;
@@ -98,13 +143,15 @@ export function applyPreset(id: string): void {
     for (const s of ed.draft.slides) {
       delete s.presetId;
       delete s.style;
+      if (p) placeLikePreset(s, p);
     }
   }
   refreshEditor();
 }
 
 export function saveNewPreset(name: string): void {
-  const p: TextPreset = { id: uid(), name, style: { ...targetTheme() } };
+  const frame = ed.selBox === MAIN ? copyFrame(curSlide()?.frame) : undefined;
+  const p: TextPreset = { id: uid(), name, style: { ...targetTheme() }, ...(frame ? { frame } : {}) };
   lib.presets.push(p);
   persist();
   applyPreset(p.id);
@@ -118,6 +165,12 @@ export function updateActivePreset(): void {
   remember();
   p.style = { ...scopeTheme() };
   const sl = curSlide();
+  // The text position too, and on every slide that follows this preset.
+  const frame = copyFrame(sl?.frame);
+  if (frame) p.frame = frame;
+  else delete p.frame;
+  for (const song of [...lib.songs, ed.draft])
+    for (const s of song.slides) if ((s.presetId ?? song.presetId) === p.id && s !== sl) placeLikePreset(s, p);
   if (ed.scope === "slide" && sl) for (const s of scopeSlides()) delete s.style;
   else ed.draft.style = {};
   persist();

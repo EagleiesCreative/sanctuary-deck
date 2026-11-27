@@ -7,7 +7,7 @@ import { type Song, type Background, type Theme, DEFAULT_THEME, type BoxFrame, t
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { buildFrame } from "./frame";
 import { mediaFrame } from "./media-layer";
-import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths } from "./state";
+import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths, frameFor } from "./state";
 import { $, plural, SVG, esc, tagColor } from "./dom";
 
 // ---------------------------------------------------------------- rendering
@@ -85,7 +85,7 @@ export function renderPlaylist(): void {
         ui.renaming === i
           ? `<input class="sec-input" value="${esc(p.header.title)}" aria-label="Section name" />`
           : `<span class="title">${esc(p.header.title)}</span>`;
-      return `<li class="pl-section" style="--c:${esc(p.header.color)}" data-i="${i}" title="Double-click to rename">
+      return `<li class="pl-section" style="--c:${esc(p.header.color)}" data-i="${i}" title="Drag to move this section and its items; double-click to rename">
         <button class="swatch" data-act="color" data-i="${i}" title="Change colour" aria-label="Change section colour"></button>
         ${title}
         <span class="actions"><button data-act="rename" data-i="${i}" title="Rename" aria-label="Rename section">${SVG.pencil}</button>${move(i)}</span>
@@ -179,11 +179,13 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
   const cue = mediaCueAt(song, i);
   const cueBg =
     cue && (!shownBg || shownBg.kind === "transparent")
-      ? `<div class="cue-bg${cue.from === i ? "" : " carried"}" style="${thumbStyle({ kind: cue.cue.kind, path: cue.cue.path } as Background)}">${thumbVideo({ kind: cue.cue.kind, path: cue.cue.path } as Background)}</div>`
+      ? cue.cue.kind === "input"
+        ? `<div class="cue-bg cue-input${cue.from === i ? "" : " carried"}">${icon("camera", 22)}<span>${esc(cue.cue.name)}</span></div>`
+        : `<div class="cue-bg${cue.from === i ? "" : " carried"}" style="${thumbStyle({ kind: cue.cue.kind, path: cue.cue.path } as Background)}">${thumbVideo({ kind: cue.cue.kind, path: cue.cue.path } as Background)}</div>`
       : "";
   const cueTag =
     cue?.from === i
-      ? `<span class="cue-tag" title="${esc(cue.cue.name)}: goes behind this slide and stays until a slide has its own">${icon(cue.cue.kind === "video" ? "film" : "image", 11)}${
+      ? `<span class="cue-tag" title="${esc(cue.cue.name)}: shows behind this slide">${icon(cue.cue.kind === "video" ? "film" : cue.cue.kind === "input" ? "camera" : "image", 11)}${
           opts.item !== undefined ? `<button data-act="cue-off" data-item="${opts.item}" data-i="${i}" title="Remove from this slide" aria-label="Remove ${esc(cue.cue.name)} from this slide">${icon("x", 10)}</button>` : ""
         }</span>`
       : "";
@@ -191,9 +193,9 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
   const pos = (fr: BoxFrame | undefined, fallback = ""): string =>
     fr ? `inset:auto;left:${fr.x}%;top:${fr.y}%;width:${fr.w}%;height:${fr.h}%` : fallback;
   // Objects in stacking order: those under the main text, then those over it.
-  // Pictures on playlist slides can be dragged to a new place (slide-pictures.ts).
+  // Pictures on playlist slides stay put; right-click one for more (slide-pictures.ts).
   const objHtml = (sl.boxes ?? []).map((b, k) => {
-    const movable = opts.item !== undefined && kindOf(b) === "image" ? `data-box="${k}" title="Drag to move this picture"` : "";
+    const movable = opts.item !== undefined && kindOf(b) === "image" ? `data-box="${k}" title="Right-click for more"` : "";
     if (kindOf(b) !== "text") return shapeHtml(b, (p) => convertFileSrc(localPath(p)), movable);
     const bt = { ...theme, ...(b.style ?? {}) };
     return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]};${lookCss(b, "text", CQW)}"><div class="t" style="${textStyle(bt)}">${esc(b.text)}</div></div>`;
@@ -207,7 +209,7 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
       ${thumbVideo(sl.bg ?? song.bg)}
       ${mediaMark}${cueTag}
       ${underText}
-      <div class="tb" style="${pos(sl.frame, sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]};${lookCss(sl.textLook, "text", CQW)}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
+      <div class="tb" style="${pos(frameFor(song, sl), sl.footer ? "bottom:15%" : "")};align-items:${VALIGN[theme.valign]};${lookCss(sl.textLook, "text", CQW)}"><div class="t" style="${textStyle(theme)}">${esc(sl.text)}</div></div>
       ${extras}
       ${sl.footer ? `<div class="ref">${esc(sl.footer)}</div>` : ""}
     </div>

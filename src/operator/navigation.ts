@@ -7,9 +7,13 @@ import { mediaCueAt } from "../shared/store";
 import { playSlideAudio, stopCue, syncVideoSound } from "./audio";
 import { hideAllOverlays } from "./overlays";
 import { runItemMacro } from "./macros";
-import { clearMedia, showMedia } from "./media-layer";
+import { clearMedia, mediaLayer, showMedia } from "./media-layer";
+import { showInput } from "./media";
 import { invoke } from "@tauri-apps/api/core";
 import { savedTransition } from "../shared/render";
+
+/** What a slide's own media put on the media layer (its path there), so the next slide can take it off. */
+let slideMediaPath: string | null = null;
 
 // ---------------------------------------------------------------- navigation
 
@@ -68,10 +72,17 @@ export function goLive(item: number, slide: number, play = true): void {
     showMedia(m ?? { id: song.id, kind: song.bg.kind, path: localPath(song.bg.path), name: song.title });
     syncVideoSound(null);
   } else {
-    // A picture or video dropped on this slide (or an earlier one) goes on the media layer;
-    // showMedia leaves it alone when it's already playing, so it carries on behind the next slides.
+    // Media dropped on this slide goes on the media layer while this slide is live. Moving on to a
+    // slide without its own takes off what a slide put there (not what was shown by hand).
     const at = mediaCueAt(song, slide);
-    if (at) showMedia({ id: at.cue.id ?? at.cue.path, kind: at.cue.kind, path: localPath(at.cue.path), name: at.cue.name });
+    if (at?.cue.kind === "input") void showInput(at.cue.path).then((p) => (slideMediaPath = p));
+    else if (at) {
+      slideMediaPath = localPath(at.cue.path);
+      showMedia({ id: at.cue.id ?? at.cue.path, kind: at.cue.kind, path: slideMediaPath, name: at.cue.name });
+    } else if (slideMediaPath && mediaLayer.view?.path === slideMediaPath) {
+      slideMediaPath = null;
+      clearMedia();
+    }
     if (audio) playSlideAudio({ ...audio, path: localPath(audio.path) });
     else
       syncVideoSound(song.slides[slide].bg ?? song.bg ?? null, () => {

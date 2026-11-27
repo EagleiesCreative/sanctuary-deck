@@ -3,7 +3,7 @@
 // shows them in the media bin under Video Inputs (src/operator/media.ts).
 import { emit, listen } from "@tauri-apps/api/event";
 import { cameraProblem, cameraVideo, camerasSupported, listCameras, type CameraInfo } from "./shared/camera";
-import { deviceFor, INPUTS_EVENT, INPUTS_STORAGE, loadInputs, nextInputName, saveInputs, type VideoInput } from "./shared/inputs";
+import { deviceFor, INPUTS_EVENT, INPUTS_STORAGE, kindOf, loadInputs, mergeInputs, nextInputName, saveInputs, type VideoInput } from "./shared/inputs";
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11,6 +11,7 @@ const CAM_ICON =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10 6-3v10l-6-3z" /></svg>';
 
 let list: VideoInput[] = [];
+const cameraInputs = (): VideoInput[] => loadInputs().filter((i) => kindOf(i) === "camera");
 let cams: CameraInfo[] = [];
 let selected = "";
 /** The device the preview has open, and how to close it. */
@@ -20,7 +21,8 @@ const pane = (): HTMLElement => $("pane-inputs");
 const current = (): VideoInput | undefined => list.find((i) => i.id === selected);
 
 function save(): void {
-  saveInputs(list);
+  // This pane edits the cameras; screens, windows, NDI, web pages and colours are kept as they are.
+  saveInputs(mergeInputs(loadInputs(), list, (i) => kindOf(i) === "camera"));
   void emit(INPUTS_EVENT);
 }
 
@@ -100,9 +102,9 @@ async function refreshCams(): Promise<void> {
 
 /** Wires Preferences ▸ Inputs. Called once from prefs.ts. */
 export function initInputsEditor(): void {
-  list = loadInputs();
+  list = cameraInputs();
   $("in-add").addEventListener("click", () => {
-    const inp: VideoInput = { id: crypto.randomUUID(), name: nextInputName(list), deviceId: "", deviceLabel: "" };
+    const inp: VideoInput = { id: crypto.randomUUID(), name: nextInputName(loadInputs()), deviceId: "", deviceLabel: "" };
     // A new input takes the first device no other input uses.
     const used = new Set(list.map((i) => deviceFor(i, cams)?.deviceId));
     const free = cams.find((c) => !used.has(c.deviceId));
@@ -166,7 +168,7 @@ export function initInputsEditor(): void {
   });
   // Another window changed the list.
   const reload = (): void => {
-    list = loadInputs();
+    list = cameraInputs();
     render();
   };
   void listen(INPUTS_EVENT, reload);

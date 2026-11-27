@@ -5,7 +5,7 @@ import { showsVideo, type OutputConfig } from "../shared/outputs";
 import { type Frame, type MediaClock } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { toast } from "./dom";
-import { cameraVideo } from "../shared/camera";
+import { drawColor, openLive, webFeedImage, type Live } from "../shared/live";
 import { lib } from "./state";
 
 // ---------------------------------------------------------------- NDI outputs
@@ -99,21 +99,34 @@ function video(path: string, clock: () => MediaClock | undefined): HTMLVideoElem
 }
 
 /** Drops videos no NDI output shows any more. */
-/** Cameras and capture cards on the media layer, open while an NDI output shows them. */
-const cameras = new Map<string, { el: HTMLVideoElement; release: () => void }>();
+/** Live inputs on the media layer (cameras, screen/window/NDI feeds, web pages), open while an NDI output shows them. */
+const cameras = new Map<string, Live>();
 
-function camera(deviceId: string): HTMLVideoElement {
-  let c = cameras.get(deviceId);
+const isLive = (kind: string | undefined): kind is "camera" | "feed" | "web" => kind === "camera" || kind === "feed" || kind === "web";
+
+function camera(kind: "camera" | "feed" | "web", path: string): HTMLElement {
+  const key = `${kind}:${path}`;
+  let c = cameras.get(key);
   if (!c) {
-    c = cameraVideo(deviceId);
-    cameras.set(deviceId, c);
+    // A web page can't be drawn on a canvas: it comes as a captured picture of the page instead.
+    c = kind === "web" ? webFeedImage(path) : openLive({ kind, path });
+    cameras.set(key, c);
   }
   return c.el;
 }
 
+/** The natural size of a live picture, 0×0 until it has one. */
+function liveSize(el: HTMLElement): [number, number] {
+  if (el instanceof HTMLVideoElement) return [el.videoWidth, el.videoHeight];
+  if (el instanceof HTMLImageElement) return [el.naturalWidth, el.naturalHeight];
+  return [0, 0];
+}
+
 function pruneCameras(): void {
   const keep =
-    frame && !frame.blackout && frame.media?.kind === "camera" && [...senders.values()].some(({ cfg }) => cfg.view === "show" && cfg.layers.media) ? frame.media.path : "";
+    frame && !frame.blackout && isLive(frame.media?.kind) && [...senders.values()].some(({ cfg }) => cfg.view === "show" && cfg.layers.media)
+      ? `${frame.media!.kind}:${frame.media!.path}`
+      : "";
   for (const [id, c] of cameras) {
     if (id === keep) continue;
     c.release();
@@ -173,9 +186,17 @@ async function draw(s: Sender, f: Frame): Promise<void> {
     if (f.media.kind === "video") {
       const v = video(f.media.path, () => frame?.media ?? undefined);
       drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);
-    } else if (f.media.kind === "camera") {
-      const v = camera(f.media.path);
-      if (v.videoWidth) drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);
+    } else if (isLive(f.media.kind)) {
+      const el = camera(f.media.kind, f.media.path);
+      const [iw, ih] = liveSize(el);
+      // A feed that broke (closed window) draws nothing rather than stopping the output.
+      try {
+        if (iw) drawCover(ctx, el as CanvasImageSource, iw, ih, w, h);
+      } catch {
+        /* not decodable right now */
+      }
+    } else if (f.media.kind === "color") {
+      drawColor(ctx, f.media.path, w, h);
     } else if (mediaPicture) drawCover(ctx, mediaPicture, mediaPicture.naturalWidth, mediaPicture.naturalHeight, w, h);
   }
   if (L.background) {

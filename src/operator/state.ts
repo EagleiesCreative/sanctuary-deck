@@ -1,5 +1,5 @@
 import { type Library, saveLibrary, onSaveError } from "../shared/store";
-import { DEFAULT_THEME, type LowerThird, type OutputInfo, type PlaylistItem, type Song, type Theme, type Slide } from "../shared/types";
+import { DEFAULT_THEME, type BoxFrame, type LowerThird, type OutputInfo, type PlaylistItem, type Song, type Theme, type Slide } from "../shared/types";
 import { toast, $ } from "./dom";
 import { stampActiveService } from "./services";
 import { syncChanges } from "./sync";
@@ -7,7 +7,7 @@ import { syncChanges } from "./sync";
 // ---------------------------------------------------------------- state
 
 // Filled from disk in `boot()`; the object itself never changes, so closures can hold on to it.
-export const lib: Library = { songs: [], playlist: [], services: [], media: [], theme: { ...DEFAULT_THEME }, presets: [], countdowns: [], musicPlaylists: [], overlays: [], macros: [] };
+export const lib: Library = { songs: [], playlist: [], services: [], media: [], theme: { ...DEFAULT_THEME }, presets: [], countdowns: [], musicPlaylists: [], overlays: [], macros: [], songFolders: [] };
 
 export const live = {
   item: -1,
@@ -41,6 +41,12 @@ export const ui = {
   message: "",
   outputs: [] as OutputInfo[],
   librarySel: "",
+  /** The song folder the Songs bin shows; "" = every song. */
+  songFolder: "",
+  /** The song folder being renamed in place in the list beside the bin. */
+  renamingFolder: "",
+  /** The song being renamed in place in the Songs bin. */
+  renamingSong: "",
   mediaFilter: "all" as "all" | "image" | "video" | "audio" | "live",
   renaming: -1, // playlist index of the section being renamed in place
   editMode: false,
@@ -93,6 +99,15 @@ export const themeFor = (song: Song | undefined, slide?: Slide): Theme => ({
   ...presetStyle(slide?.presetId),
   ...(slide?.style ?? {}),
 });
+/**
+ * Where a slide's text sits: its own place if it was moved, else its preset's (a "Lower" preset
+ * puts the text low on every slide that follows it, imported ones too), else the standard place.
+ */
+export const frameFor = (song: Song | undefined, slide: Slide | undefined): BoxFrame | undefined => {
+  if (slide?.frame) return slide.frame;
+  const id = slide?.presetId ?? song?.presetId;
+  return id ? lib.presets.find((p) => p.id === id)?.frame : undefined;
+};
 export const editable = (song: Song | undefined): boolean => !!song && (!song.kind || song.kind === "song");
 
 /** Index of the next/previous playlist entry that is a presentation (section headers are skipped). */

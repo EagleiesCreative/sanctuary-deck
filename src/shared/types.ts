@@ -31,8 +31,8 @@ export interface Slide {
   /** A sound or backing track that starts when this slide goes live (on the Cue channel). */
   audio?: SlideAudio;
   /**
-   * A picture or video for the media layer, put there when this slide goes live. It stays behind
-   * the following slides until one of them has its own (see mediaCueAt).
+   * A picture, video or video input for the media layer while this slide is live (this slide
+   * only: see mediaCueAt).
    */
   media?: SlideMedia;
 }
@@ -40,7 +40,8 @@ export interface Slide {
 export interface SlideMedia {
   /** The media library item it came from, when there is one. */
   id?: string;
-  kind: "image" | "video";
+  /** "input": a live video input (camera, screen, NDI, web page…); `path` is its id in loadInputs(). */
+  kind: "image" | "video" | "input";
   path: string;
   name: string;
 }
@@ -114,6 +115,8 @@ export interface TextPreset {
   id: string;
   name: string;
   style: Theme;
+  /** Where the slide text sits (% of the slide); none = the standard place. Applying the preset moves it there. */
+  frame?: BoxFrame;
 }
 
 /**
@@ -135,6 +138,8 @@ export interface Song {
   mediaId?: string;
   /** Announcement loop: step to the next slide every `seconds`; `loop` starts again after the last. */
   advance?: { seconds: number; loop: boolean };
+  /** Songs: the library folder it's filed in ("Hymns"); none = not in a folder. */
+  folder?: string;
 }
 
 export interface MediaItem {
@@ -157,11 +162,14 @@ export interface MediaClock {
   loop?: boolean;
 }
 
-/** What the media layer shows. For a camera or capture card, `path` is its device id. */
+/**
+ * What the media layer shows. `path` is the file for a picture or video; for live inputs it is a
+ * camera's device id, a feed id ("screen:1", "window:4021", "ndi:…"), a web address, or a colour.
+ */
 export interface MediaView extends MediaClock {
-  kind: "image" | "video" | "camera";
+  kind: "image" | "video" | "camera" | "feed" | "web" | "color";
   path: string;
-  /** Cameras: the device's name. */
+  /** Live inputs: the input's name. */
   label?: string;
 }
 

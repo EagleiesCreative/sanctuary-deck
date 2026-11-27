@@ -304,12 +304,19 @@ export async function deleteEditing(): Promise<void> {
 
 /** Deletes a presentation from the library and every playlist, after asking. Returns whether it did. */
 export async function deleteSong(song: Song): Promise<boolean> {
-  if (!(await ask(`Delete “${song.title}”? It will also leave the playlist.`, { title: "Delete presentation", kind: "warning" }))) return false;
+  return deleteSongs([song], `Delete “${song.title}”? It will also leave the playlist.`);
+}
+
+/** Deletes presentations after one question; they leave every playlist too. */
+export async function deleteSongs(songs: Song[], question: string): Promise<boolean> {
+  if (!songs.length) return true;
+  if (!(await ask(question, { title: songs.length === 1 ? "Delete presentation" : "Delete presentations", kind: "warning" }))) return false;
+  const ids = new Set(songs.map((s) => s.id));
   const liveId = liveItems()[live.item]?.id;
-  lib.songs = lib.songs.filter((s) => s.id !== song.id);
-  // It leaves every service, edited in place so `lib.playlist` stays the shown service's list.
+  lib.songs = lib.songs.filter((s) => !ids.has(s.id));
+  // They leave every service, edited in place so `lib.playlist` stays the shown service's list.
   for (const svc of lib.services) {
-    const keep = svc.items.filter((p) => p.songId !== song.id);
+    const keep = svc.items.filter((p) => !p.songId || !ids.has(p.songId));
     if (keep.length !== svc.items.length) {
       svc.items.splice(0, svc.items.length, ...keep);
       svc.updatedAt = Date.now();
@@ -318,7 +325,7 @@ export async function deleteSong(song: Song): Promise<boolean> {
   live.item = liveItems().findIndex((p) => p.id === liveId);
   if (live.item < 0) live.slide = -1;
   ui.selected = Math.min(ui.selected, lib.playlist.length - 1);
-  if (ui.librarySel === song.id) ui.librarySel = "";
+  if (ids.has(ui.librarySel)) ui.librarySel = "";
   persist();
   renderLibrary();
   renderPlaylist();

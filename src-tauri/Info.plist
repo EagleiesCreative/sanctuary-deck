@@ -5,8 +5,8 @@
   <!-- Shown when the app first asks for cameras and capture cards. -->
   <key>NSCameraUsageDescription</key>
   <string>Shows a camera or capture card live behind the slides, on the screens and NDI.</string>
-  <!-- Shown when the app first listens to an audio input (the stream's sound, input meters). -->
+  <!-- Shown when the app first listens to an audio input (the stream's sound, input meters, Spoken Scripture). -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>Sends the sound desk's feed or a microphone with the live stream, and shows input levels.</string>
+  <string>Sends the sound desk's feed or a microphone with the live stream, shows input levels, and listens for Bible references during the sermon (on this computer only; nothing is recorded).</string>
 </dict>
 </plist>
