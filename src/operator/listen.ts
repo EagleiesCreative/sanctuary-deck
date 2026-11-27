@@ -5,7 +5,6 @@
 // speech model (downloaded once) and the language.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { findSpokenRefs, indonesianName, spokenLabel, WHISPER_HINT, type SpokenRef } from "../shared/spoken-ref";
 import { $, esc, toast } from "./dom";
 import { addPassage, currentBible } from "./scripture";
@@ -163,14 +162,14 @@ async function renderModels(): Promise<ModelState[]> {
         const hint = m.id === "accurate" ? "Recommended: reads verse numbers reliably" : "Lighter, but mishears more numbers";
         const action =
           downloading === m.id
-            ? `<span class="model-progress"><i></i></span><button type="button" class="btn" data-model="cancel">Cancel</button>`
+            ? `<span class="model-progress"><span class="bar"><i></i></span><span class="pct">0%</span></span><button type="button" class="btn" data-model="cancel">Cancel</button>`
             : m.installed
               ? `<span class="model-ok">Ready</span>`
               : `<button type="button" class="btn" data-model="download" data-id="${esc(m.id)}">Download ${MB(m.size)}</button>`;
         return `<label class="model-row"><input type="radio" name="listen-model" value="${esc(m.id)}"${s.model === m.id ? " checked" : ""} />
           <span class="model-name"><b>${esc(m.name)}</b><small>${hint}</small></span>${action}</label>`;
       })
-      .join("") + `<button type="button" class="link-btn" data-model="import">Use a model file I already have…</button>`;
+      .join("");
   return list;
 }
 
@@ -225,21 +224,6 @@ async function download(id: string): Promise<void> {
   await renderModels();
 }
 
-async function importModel(): Promise<void> {
-  const picked = await open({ multiple: false, filters: [{ name: "Speech model", extensions: ["bin"] }] });
-  if (typeof picked !== "string") return;
-  message("Checking the file…");
-  try {
-    const id = await invoke<string>("model_import", { path: picked });
-    save({ ...readSetup(), model: id });
-    message("");
-    toast("Speech model ready");
-  } catch (err) {
-    message(String(err));
-  }
-  await renderModels();
-}
-
 // ---------------------------------------------------------------- wiring
 
 /** Wires the Listen button, the heard strip and setup. Called once from main.ts. */
@@ -284,7 +268,6 @@ export function initListen(): void {
     e.preventDefault();
     if (b.dataset.model === "download") void download(b.dataset.id!);
     else if (b.dataset.model === "cancel") void invoke("model_cancel");
-    else if (b.dataset.model === "import") void importModel();
   });
   $("listen-model").addEventListener("change", () => readSetup());
 
@@ -306,8 +289,12 @@ export function initListen(): void {
     renderStrip();
   });
   void listen<{ id: string; done: number; total: number }>("model-progress", (e) => {
+    if (!e.payload.total) return;
+    const pct = `${Math.round((e.payload.done / e.payload.total) * 100)}%`;
     const bar = document.querySelector<HTMLElement>(".model-progress i");
-    if (bar && e.payload.total) bar.style.width = `${Math.round((e.payload.done / e.payload.total) * 100)}%`;
+    const text = document.querySelector<HTMLElement>(".model-progress .pct");
+    if (bar) bar.style.width = pct;
+    if (text) text.textContent = pct;
   });
   renderStrip();
 }

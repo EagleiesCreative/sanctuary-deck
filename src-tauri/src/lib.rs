@@ -715,13 +715,6 @@ fn model_cancel() {
     models::cancel();
 }
 
-/// Copies a model file someone already has (when downloads are blocked). Returns its id.
-#[tauri::command]
-async fn model_import(app: AppHandle, path: String) -> Result<String, String> {
-    let data = data_dir(&app)?;
-    blocking(move || models::import(&data, std::path::Path::new(&path)).map(str::to_string)).await
-}
-
 #[tauri::command]
 async fn model_remove(app: AppHandle, id: String) -> Result<(), String> {
     listen::stop();
@@ -1312,7 +1305,6 @@ pub fn run() {
             model_list,
             model_download,
             model_cancel,
-            model_import,
             model_remove,
             listen_start,
             listen_stop,

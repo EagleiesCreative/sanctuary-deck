@@ -216,14 +216,16 @@ body.song-dragging * {
 }
 /* Listening setup dialog */
 .listen-dlg {
-  width: 400px;
+  width: 480px;
 }
 .listen-tip {
   margin-top: -4px;
 }
 .listen-model {
+  display: flex;
   flex-direction: column;
   align-items: stretch;
+  gap: 2px;
 }
 .model-row {
   display: flex;
@@ -245,27 +247,29 @@ body.song-dragging * {
   font-size: 11.5px;
 }
 .model-progress {
-  width: 70px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 130px;
+}
+.model-progress .bar {
+  flex: 1;
   height: 5px;
   overflow: hidden;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.15);
+}
+.model-progress .pct {
+  min-width: 30px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
 }
 .model-progress i {
   display: block;
   width: 0;
   height: 100%;
   background: var(--accent-bright);
-}
-.link-btn {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-bright);
-  font: inherit;
-  font-size: 11.5px;
-  text-decoration: underline;
 }
 .listen-msg {
   margin: 0;

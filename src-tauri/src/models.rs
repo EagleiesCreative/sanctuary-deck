@@ -176,25 +176,6 @@ pub fn cancel() {
     CANCEL.store(true, Ordering::Relaxed);
 }
 
-/// Copies a model file someone already has (downloaded on another computer). Returns its id.
-pub fn import(data: &Path, src: &Path) -> Result<&'static str, String> {
-    let size = fs::metadata(src).map_err(|e| e.to_string())?.len();
-    let m = MODELS
-        .iter()
-        .find(|m| m.size == size)
-        .ok_or("That file isn't one of the speech models Sanctuary uses (ggml-small-q5_1.bin or ggml-base-q5_1.bin).")?;
-    fs::create_dir_all(dir(data)).map_err(|e| e.to_string())?;
-    CANCEL.store(false, Ordering::Relaxed);
-    let part = dir(data).join(m.file).with_extension("part");
-    let mut f = File::open(src).map_err(|e| e.to_string())?;
-    let got = copy_checked(&mut f, &part, size, &|_, _| {}).inspect_err(|_| {
-        let _ = fs::remove_file(&part);
-    })?;
-    finish(&part, m, got)
-        .map_err(|_| format!("That file is damaged or not the real {} model.", m.name))?;
-    Ok(m.id)
-}
-
 pub fn remove(data: &Path, id: &str) -> Result<(), String> {
     let m = find(id).ok_or("unknown speech model")?;
     let p = dir(data).join(m.file);
@@ -225,15 +206,6 @@ mod tests {
             sha256_file(&f).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-    }
-
-    #[test]
-    fn refuses_files_that_are_not_models() {
-        let d = temp("import");
-        let f = d.join("song.txt");
-        fs::write(&f, b"not a model").unwrap();
-        assert!(import(&d, &f).is_err());
-        assert!(list(&d).iter().all(|m| !m.installed));
     }
 
     #[test]
