@@ -29,8 +29,14 @@ const MAX_STEP_S: f32 = 6.0;
 /// Sound kept in memory (seconds).
 const KEEP_S: f32 = 20.0;
 const RATE: usize = 16_000;
-/// A 20 ms frame louder than this (about -40 dBFS) counts as sound.
-const LOUD: f32 = 0.01;
+/// A 20 ms frame counts as sound when it's this many times louder than the window's background
+/// noise, and at least `MIN_LOUD` (about -52 dBFS). Relative, so a quiet room microphone works
+/// as well as a hot desk feed, while steady hum or hiss never counts.
+const OVER_NOISE: f32 = 3.0;
+const MIN_LOUD: f32 = 0.0025;
+/// Quiet sound is raised to this peak before Whisper hears it, by at most `MAX_GAIN`.
+const TARGET_PEAK: f32 = 0.5;
+const MAX_GAIN: f32 = 20.0;
 /// A window needs this share of loud frames to be worth transcribing.
 const MIN_LOUD_SHARE: f32 = 0.15;
 
@@ -358,18 +364,34 @@ pub fn resample(input: &[f32], from: u32) -> Vec<f32> {
         .collect()
 }
 
-/// Whether a window has enough sound in it to be worth transcribing.
+fn frame_levels(samples: &[f32]) -> Vec<f32> {
+    samples
+        .chunks(RATE / 50)
+        .map(|f| (f.iter().map(|s| s * s).sum::<f32>() / f.len() as f32).sqrt())
+        .collect()
+}
+
+/// Whether a window has enough sound in it to be worth transcribing: enough frames clearly louder
+/// than its background noise (the level of its quietest fifth).
 pub fn has_speech(samples: &[f32]) -> bool {
-    let frame = RATE / 50;
-    let frames: Vec<&[f32]> = samples.chunks(frame).collect();
-    if frames.is_empty() {
+    let mut levels = frame_levels(samples);
+    if levels.is_empty() {
         return false;
     }
-    let loud = frames
-        .iter()
-        .filter(|f| (f.iter().map(|s| s * s).sum::<f32>() / f.len() as f32).sqrt() > LOUD)
-        .count();
-    loud as f32 / frames.len() as f32 >= MIN_LOUD_SHARE
+    let loud_at = |noise: f32| (noise * OVER_NOISE).max(MIN_LOUD);
+    let count = |levels: &[f32], at: f32| levels.iter().filter(|&&l| l > at).count();
+    levels.sort_by(f32::total_cmp);
+    let noise = levels[levels.len() / 5];
+    count(&levels, loud_at(noise)) as f32 / levels.len() as f32 >= MIN_LOUD_SHARE
+}
+
+/// Raises quiet sound (a room microphone) so Whisper hears it at a normal level.
+pub fn normalize(samples: &mut [f32]) {
+    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    if peak > 0.0 && peak < TARGET_PEAK {
+        let gain = (TARGET_PEAK / peak).min(MAX_GAIN);
+        samples.iter_mut().for_each(|s| *s *= gain);
+    }
 }
 
 /// Drops what Whisper writes for music and noise ("[Music]", "(Selamat Selamat)", "*tepuk tangan*")
@@ -440,9 +462,10 @@ fn transcribe_loop(
                 .copied()
                 .collect()
         };
-        let audio = resample(&window, rate);
+        let mut audio = resample(&window, rate);
         let started = Instant::now();
         if audio.len() >= RATE && has_speech(&audio) {
+            normalize(&mut audio);
             let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
             p.set_language(Some(&lang));
             p.set_initial_prompt(&hint);
@@ -501,6 +524,34 @@ mod tests {
             *s = 0.2 * ((i as f32) * 0.05).sin();
         }
         assert!(has_speech(&talk));
+    }
+
+    #[test]
+    fn hears_quiet_speech_over_room_noise() {
+        // A laptop microphone across the room: speech peaking near 0.04 over faint hiss.
+        let mut quiet = vec![0.0f32; RATE * 10];
+        for (i, s) in quiet.iter_mut().enumerate() {
+            let hiss = 0.0015 * ((i as f32) * 1.7).sin();
+            let talk = if (RATE..RATE * 5).contains(&i) { 0.03 * ((i as f32) * 0.05).sin() } else { 0.0 };
+            *s = hiss + talk;
+        }
+        assert!(has_speech(&quiet));
+        // Steady hum alone, however loud, isn't speech.
+        let hum: Vec<f32> = (0..RATE * 10).map(|i| 0.1 * ((i as f32) * 0.02).sin()).collect();
+        assert!(!has_speech(&hum));
+    }
+
+    #[test]
+    fn raises_quiet_sound() {
+        let mut s = vec![0.04f32, -0.02];
+        normalize(&mut s);
+        assert!((s[0] - 0.5).abs() < 1e-6 && (s[1] + 0.25).abs() < 1e-6);
+        let mut loud = vec![0.9f32];
+        normalize(&mut loud);
+        assert_eq!(loud, vec![0.9]);
+        let mut faint = vec![0.001f32];
+        normalize(&mut faint);
+        assert!((faint[0] - 0.02).abs() < 1e-6);
     }
 
     #[test]

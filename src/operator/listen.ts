@@ -273,9 +273,9 @@ export function initListen(): void {
 
   void listen<{ text: string; at: number }>("speech-text", (e) => void onText(e.payload.text, e.payload.at));
   void listen<number>("listen-level", (e) => {
-    // RMS 0–1 → a meter in dB from -50 to 0.
+    // RMS 0–1 → a meter in dB from -60 to 0 (a room microphone sits low on it).
     const db = 20 * Math.log10(Math.max(e.payload, 1e-5));
-    const pct = Math.max(0, Math.min(100, ((db + 50) / 50) * 100));
+    const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
     document.querySelector<HTMLElement>("#sc-listen .lvl i")?.style.setProperty("width", `${pct}%`);
   });
   void listen<string>("listen-error", (e) => {
