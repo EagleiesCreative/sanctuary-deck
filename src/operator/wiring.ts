@@ -16,7 +16,7 @@ import { initObjects, showFrameNumbers } from "./editor/objects";
 import { cancelEditor, editSelected, setEdView, openEditor, saveEditor, deleteEditing, refreshEditor, selectSlide, splitSlide, mergeNext, applyStyle, applyBg, pickBackground, lyricsToDraft, renderReflowPreview, insertTag } from "./editor/split";
 import { setBin, setModeTabs, setItab } from "./tabs";
 import { pickAndImport, importClipboard, pasteImage, importFolder } from "./import-dialog";
-import { openPrefs, selectItem, renderPlaylist, refreshOutputs, renderStack } from "./show-view";
+import { openPrefs, openLayout, selectItem, renderPlaylist, refreshOutputs, renderStack } from "./show-view";
 import { initOutputs } from "./outputs";
 import { moveItem, removeItem, addFromLibrary, addSection } from "./playlist";
 import { clearMedia } from "./media-layer";
@@ -220,6 +220,7 @@ export function initWiring(): void {
   $("btn-paste-song").addEventListener("click", () => void importClipboard());
   $("btn-import-folder").addEventListener("click", () => void importFolder());
   $("btn-keys").addEventListener("click", openKeys);
+  $("btn-layout").addEventListener("click", openLayout);
   $("btn-import-pptx").addEventListener("click", () => void pickAndImport("PowerPoint", PPTX_EXT));
   $("btn-import-media").addEventListener("click", () => void importMedia());
   $("btn-paste-image").addEventListener("click", async () => {

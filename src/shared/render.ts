@@ -1,4 +1,4 @@
-﻿import type { Behind, OutputLayer } from "./outputs";
+﻿import { drawsMedia, type Behind, type OutputLayer } from "./outputs";
 import { EASING_CSS, isTransitionKind, keyframes, TRANSITION_KINDS, type TransitionKind } from "./transitions";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { applyLook, mountShape } from "./objects";
@@ -355,12 +355,12 @@ export interface ShowOptions {
 
 /** The audience screen: everything but the lower third, on black. */
 export const AUDIENCE_SHOW: ShowOptions = {
-  layers: { media: true, background: true, text: true, overlays: true, lowerThird: false, countdown: true },
+  layers: { media: true, input: true, background: true, text: true, overlays: true, lowerThird: false, countdown: true },
   behind: "black",
 };
 
 const showOnly = (layers: OutputLayer[], behind: Behind): ShowOptions => ({
-  layers: { media: false, background: false, text: false, overlays: false, lowerThird: false, countdown: false, ...Object.fromEntries(layers.map((l) => [l, true])) },
+  layers: { media: false, input: false, background: false, text: false, overlays: false, lowerThird: false, countdown: false, ...Object.fromEntries(layers.map((l) => [l, true])) },
   behind,
 });
 
@@ -374,7 +374,7 @@ function audience(root: HTMLElement, show: ShowOptions = AUDIENCE_SHOW): Rendere
   const keyed = show.behind !== "black";
   root.style.background =
     show.behind === "key" ? `var(--sc-key, ${KEY_GREEN})` : show.behind === "transparent" ? "transparent" : (show.screenColor ?? "");
-  const mediaEl = L.media ? div("sc-media", root) : null;
+  const mediaEl = L.media || L.input ? div("sc-media", root) : null;
   const bgEl = div("sc-bg", root);
   const slideEl = div("sc-slide", root);
   if (!L.text) slideEl.style.display = "none";
@@ -431,18 +431,20 @@ function audience(root: HTMLElement, show: ShowOptions = AUDIENCE_SHOW): Rendere
         bgKey = key;
         mountBackground(bgEl, f.bg, { clock: bgClock, fadeMs, kind });
       }
-      const mKey = f.media ? `${f.media.kind}:${f.media.path}` : "";
+      // Pictures and videos draw on Media, video inputs on Video Input; an output without that layer shows nothing there.
+      const shown = f.media && drawsMedia(L, f.media) ? f.media : null;
+      const mKey = shown ? `${shown.kind}:${shown.path}` : "";
       if (mediaEl && mKey !== mediaKey) {
         mediaKey = mKey;
         // A live input that goes off is closed once the transition has finished with its picture.
         const old = releaseCamera;
         releaseCamera = null;
         if (old) window.setTimeout(old, fadeMs + 100);
-        if (isLive(f.media)) {
-          const cam = openLive(f.media);
+        if (isLive(shown)) {
+          const cam = openLive(shown);
           releaseCamera = cam.release;
           swapLayer(mediaEl, cam.el, within(cam.ready, 4000), fadeMs, kind);
-        } else mountBackground(mediaEl, (f.media ?? { kind: "transparent" }) as Background, { clock: mediaClock, fadeMs, kind });
+        } else mountBackground(mediaEl, (shown ?? { kind: "transparent" }) as Background, { clock: mediaClock, fadeMs, kind });
       }
       syncClocked();
       // A new slide transitions: a copy of the old text goes out while the new text comes in.

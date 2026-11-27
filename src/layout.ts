@@ -1,167 +1,140 @@
-// The Layout window (Display ▸ Layout…): what each screen shows. Audience screens pick their
-// layers (media, background, text, logos, lower third, countdown); stage screens pick the shared
-// stage layout. Screens themselves are added and wired in Preferences ▸ Displays.
+// The Layout window (Display ▸ Layout…, or Layout in the top bar): which layers each audience
+// screen shows. Left: the Live look and saved presets. Right: one row per layer, one column per
+// audience screen. Stage screens pick their layout in Preferences ▸ Displays, where screens are added.
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import "./base.css";
 import "./prefs.css";
 import "./layout.css";
-import { bindTransitionPicker, noBrowserMenu, savedStageLayout, STAGE_LAYOUT_STORAGE } from "./shared/render";
+import { hydrateIcons, icon } from "./shared/icons";
+import { bindTransitionPicker, noBrowserMenu } from "./shared/render";
 import {
-  applyFeedPreset,
-  feedPresetOf,
+  loadOutputDiag,
   loadOutputs,
   normalizeOutput,
+  OUTPUT_DIAG_EVENT,
   OUTPUT_LAYERS,
   OUTPUTS_EVENT,
   OUTPUTS_STORAGE,
+  saveOutputDiag,
   saveOutputs,
   type OutputConfig,
   type OutputLayer,
 } from "./shared/outputs";
-import { STAGE_LAYOUTS, type StageLayout } from "./shared/types";
+import { applyLook, captureLook, loadLooks, LOOKS_STORAGE, lookIsLive, saveLooks, type Look } from "./shared/looks";
 
 noBrowserMenu();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-const STAGE_LAYOUT_DESC: Record<StageLayout, string> = {
-  "lyrics-next": "Current slide & next line",
-  lyrics: "Large current lyrics only",
-  "next-large": "50/50 split for worship band",
-  "clock-timer": "Speaker countdown focus",
+const LAYER_ICON: Record<OutputLayer, string> = {
+  media: "image",
+  input: "camera",
+  background: "palette",
+  text: "type",
+  overlays: "layers",
+  lowerThird: "props",
+  countdown: "clock",
 };
 
 let list: OutputConfig[] = loadOutputs();
-let selected = "";
+let looks: Look[] = loadLooks();
+/** "live" or a look's id. */
+let selected = "live";
 
-const isStage = (o: OutputConfig): boolean => o.view === "stage";
+const audience = (): OutputConfig[] => list.filter((o) => o.view !== "stage");
+const uid = (): string => `look-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const kindText = (o: OutputConfig): string =>
   o.dest === "ndi" ? `NDI · ${o.ndiName ?? o.name}` : o.placeholder ? "Placeholder" : o.windowed ? "Windowed" : "Display";
+const notDrawn = (o: OutputConfig, l: OutputLayer): boolean => o.dest === "ndi" && l === "countdown";
 
-function save(): void {
+// A first preset, so there is always one to go back to.
+if (!looks.length && audience().length) {
+  looks = [captureLook(list, uid(), "Default")];
+  saveLooks(looks);
+}
+
+function saveList(): void {
   saveOutputs(list);
   void emit(OUTPUTS_EVENT);
 }
 
-function update(change: (o: OutputConfig) => void): void {
-  list = list.map((o) => {
-    if (o.id !== selected) return o;
-    const next = structuredClone(o);
-    change(next);
-    return normalizeOutput(next);
-  });
-  save();
-  render();
-}
-
-function setStageLayout(layout: StageLayout): void {
-  try {
-    localStorage.setItem(STAGE_LAYOUT_STORAGE, layout);
-  } catch {
-    /* applies to open outputs for this session */
-  }
-  void emit("stage-layout", layout);
+function storeLooks(): void {
+  saveLooks(looks);
   render();
 }
 
 // ------------------------------------------------------------ render
 
 function renderSide(): void {
-  const groups: [string, OutputConfig[]][] = [
-    ["Audience", list.filter((o) => !isStage(o))],
-    ["Stage", list.filter(isStage)],
-  ];
-  $("lay-groups").innerHTML = groups
-    .map(
-      ([name, items]) => `<section class="lay-group">
-        <header class="lay-ghead">${name}</header>
-        ${
-          items.length
-            ? `<ul class="cfg-items">${items
-                .map(
-                  (o) => `<li class="cfg-item${o.id === selected ? " cur" : ""}">
-                    <button type="button" class="cfg-row" data-sel="${esc(o.id)}" aria-current="${o.id === selected}">
-                      <span class="cfg-row-name">${esc(o.name)}</span>
-                      <span class="cfg-row-sub">${esc(kindText(o))}</span>
-                    </button>
-                  </li>`,
-                )
-                .join("")}</ul>`
-            : `<p class="cfg-none">No ${name.toLowerCase()} screens</p>`
-        }
-      </section>`,
-    )
-    .join("");
+  const liveLook = looks.find((l) => lookIsLive(l, list));
+  const row = (id: string, name: string, sub: string, extra = ""): string =>
+    `<li class="cfg-item${id === selected ? " cur" : ""}">
+      <button type="button" class="cfg-row lay-lrow" data-sel="${esc(id)}" aria-current="${id === selected}">
+        <span class="cfg-row-name">${esc(name)}</span>${sub ? `<span class="lay-lsub">${esc(sub)}</span>` : ""}${extra}
+      </button>
+    </li>`;
+  $("lay-looks").innerHTML = `<ul class="cfg-items lay-live">${row("live", "Live", liveLook?.name ?? "Custom")}</ul>
+    <header class="lay-ghead"><span>Presets</span>
+      <button type="button" class="btn icon quiet lay-add" data-act="add" title="Save what the screens show now as a preset" aria-label="New preset">${icon("plus", 13)}</button>
+    </header>
+    ${
+      looks.length
+        ? `<ul class="cfg-items">${looks.map((l) => row(l.id, l.name, "", lookIsLive(l, list) ? `<i class="lay-dot" title="Live now"></i>` : "")).join("")}</ul>`
+        : `<p class="cfg-none">No presets yet</p>`
+    }`;
 }
 
-function audienceBody(o: OutputConfig): string {
-  const preset = feedPresetOf(o);
-  const layers = OUTPUT_LAYERS.map((l) => {
-    const na = o.dest === "ndi" && l.id === "countdown";
-    return `<label class="cfg-layer${na ? " na" : ""}">
-      <input type="checkbox" data-f="layer" data-l="${l.id}"${o.layers[l.id] && !na ? " checked" : ""}${na ? " disabled" : ""} />
-      <span>${esc(l.name)}</span>
-      <small>${esc(na ? "Not drawn on NDI" : l.hint)}</small>
-    </label>`;
+/** The layers shown for a screen: its live ones, or the selected preset's. */
+function layersOf(o: OutputConfig, look: Look | undefined): Record<OutputLayer, boolean> {
+  return look ? (look.screens[o.id] ?? o.layers) : o.layers;
+}
+
+function grid(look: Look | undefined): string {
+  const screens = audience();
+  const head = screens.map((o) => `<th scope="col" title="${esc(kindText(o))}"><span class="lay-sname">${esc(o.name)}</span></th>`).join("");
+  const rows = OUTPUT_LAYERS.map((l) => {
+    const cells = screens
+      .map((o) =>
+        notDrawn(o, l.id)
+          ? `<td><span class="lay-na" title="Not drawn on NDI">${icon("ban", 14)}</span></td>`
+          : `<td><input type="checkbox" class="lay-check" data-f="layer" data-o="${esc(o.id)}" data-l="${l.id}"${layersOf(o, look)[l.id] ? " checked" : ""} aria-label="${esc(`${l.name} on ${o.name}`)}" /></td>`,
+      )
+      .join("");
+    return `<tr><th scope="row" title="${esc(l.hint)}"><span class="lay-lname">${esc(l.name)}</span><span class="lay-lic">${icon(LAYER_ICON[l.id], 13)}</span></th>${cells}</tr>`;
   }).join("");
-  const opt = (v: string, label: string): string => `<option value="${v}"${preset === v ? " selected" : ""}>${label}</option>`;
-  return `<div class="cfg-fields">
-      <label>Shows
-        <select data-f="feedPreset">
-          ${opt("audience", "Full Presentation (Media + Slides + Logos)")}
-          ${opt("lyrics-only", "Lyrics Only (Clean Keying)")}
-          ${opt("stream", "Lower Third Only (Stream Props)")}
-          ${opt("custom", "Custom Layer Selection")}
-        </select>
-      </label>
-      <div data-slot="lay-trans"></div>
-    </div>
-    <div class="cfg-layers" role="group" aria-label="Layers">${layers}</div>`;
-}
-
-function stageBody(): string {
-  const cur = savedStageLayout();
-  const cards = STAGE_LAYOUTS.map(
-    (l) => `<button type="button" class="cfg-stcard${l.id === cur ? " cur" : ""}" data-stglayout="${esc(l.id)}" aria-pressed="${l.id === cur}">
-      <b>${esc(l.name)}</b>
-      <span>${esc(STAGE_LAYOUT_DESC[l.id])}</span>
-    </button>`,
-  ).join("");
-  return `<div class="cfg-stgrid" role="group" aria-label="Stage layout">${cards}</div>
-    <p class="cfg-note">Every stage screen shares this layout; changes show at once.</p>`;
+  return `<table class="lay-grid"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderDetail(): void {
-  $("lay-shared").append($("lay-trans"));
   const host = $("lay-detail");
-  const o = list.find((x) => x.id === selected);
-  if (!o) {
+  if (!audience().length) {
     host.innerHTML = `<div class="cfg-empty lay-empty">
-      <p>${list.length ? "Choose a screen on the left." : "No screens yet. Add one first, then choose what it shows here."}</p>
-      ${list.length ? "" : `<button type="button" class="btn" data-act="displays">Add a Screen…</button>`}
+      <p>No audience screens yet. Add one, then choose what it shows here.</p>
+      <button type="button" class="btn" data-act="displays">Add a Screen…</button>
     </div>`;
     return;
   }
-  host.innerHTML = `<header class="cfg-dhead">
-      <div class="cfg-dtitle">
-        <div class="lay-title">${esc(o.name)}</div>
-        <div class="cfg-dsub">${esc(kindText(o))}${o.on || o.placeholder ? "" : " · off"}</div>
-      </div>
-      <label class="lay-role">Role
-        <select data-f="view" aria-label="Screen role">
-          <option value="show"${isStage(o) ? "" : " selected"}>Audience</option>
-          <option value="stage"${isStage(o) ? " selected" : ""}>Stage</option>
-        </select>
-      </label>
-    </header>
-    <div class="lay-body">${isStage(o) ? stageBody() : audienceBody(o)}</div>`;
-  host.querySelector('[data-slot="lay-trans"]')?.replaceWith($("lay-trans"));
+  const look = looks.find((l) => l.id === selected);
+  const ident = loadOutputDiag().identify;
+  const identBtn = `<button type="button" class="btn" data-act="identify" aria-pressed="${ident}" title="Show each screen's name on it">${ident ? "Identifying" : "Identify"}</button>`;
+  const head = look
+    ? `<input class="cfg-name lay-name" data-f="name" value="${esc(look.name)}" aria-label="Preset name" spellcheck="false" />
+       <div class="cfg-dactions">${identBtn}
+         <button type="button" class="btn" data-act="make-live"${lookIsLive(look, list) ? " disabled" : ""} title="Show this preset on the screens">Make Live</button>
+         <button type="button" class="btn icon quiet" data-act="del" title="Delete ${esc(look.name)}" aria-label="Delete preset">${icon("trash", 13)}</button>
+       </div>`
+    : `<div class="lay-title">Live</div>
+       <div class="cfg-dactions">${identBtn}</div>`;
+  host.innerHTML = `<header class="cfg-dhead">${head}</header>
+    <div class="lay-body">${grid(look)}
+      <p class="cfg-note">${look ? "Changes here are saved in the preset; Make Live shows them." : "Changes here show on the screens at once."}</p>
+    </div>`;
 }
 
 function render(): void {
-  if (!list.some((o) => o.id === selected)) selected = list[0]?.id ?? "";
+  if (selected !== "live" && !looks.some((l) => l.id === selected)) selected = "live";
   renderSide();
   renderDetail();
 }
@@ -174,31 +147,73 @@ const openDisplays = (): void =>
 document.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("button");
   if (!b) return;
+  const act = b.dataset.act;
   if (b.dataset.sel) {
     selected = b.dataset.sel;
     render();
-  } else if (b.dataset.stglayout) setStageLayout(b.dataset.stglayout as StageLayout);
-  else if (b.dataset.act === "displays" || b.id === "lay-displays") openDisplays();
+  } else if (act === "add") {
+    const look = captureLook(list, uid(), `Look ${looks.length + 1}`);
+    looks = [...looks, look];
+    selected = look.id;
+    storeLooks();
+    $("lay-detail").querySelector<HTMLInputElement>(".lay-name")?.select();
+  } else if (act === "make-live") {
+    const look = looks.find((l) => l.id === selected);
+    if (!look) return;
+    list = applyLook(look, list).map(normalizeOutput);
+    saveList();
+    render();
+  } else if (act === "del") {
+    const look = looks.find((l) => l.id === selected);
+    if (!look || !confirm(`Delete the preset “${look.name}”?`)) return;
+    looks = looks.filter((l) => l !== look);
+    selected = "live";
+    storeLooks();
+  } else if (act === "identify") {
+    const diag = { ...loadOutputDiag(), identify: b.getAttribute("aria-pressed") !== "true" };
+    saveOutputDiag(diag);
+    void emit(OUTPUT_DIAG_EVENT, diag);
+    renderDetail();
+  } else if (act === "displays" || b.id === "lay-displays") openDisplays();
 });
 
 $("lay-detail").addEventListener("change", (e) => {
-  const el = e.target as HTMLInputElement | HTMLSelectElement;
-  const f = el.dataset.f;
-  if (f === "view") update((o) => void (o.view = el.value === "stage" ? "stage" : "show"));
-  else if (f === "feedPreset" && el.value !== "custom") update((o) => applyFeedPreset(o, el.value));
-  else if (f === "layer") update((o) => void (o.layers[el.dataset.l as OutputLayer] = (el as HTMLInputElement).checked));
+  const el = e.target as HTMLInputElement;
+  if (el.dataset.f === "name") {
+    const look = looks.find((l) => l.id === selected);
+    if (look) look.name = el.value.trim() || look.name;
+    return storeLooks();
+  }
+  if (el.dataset.f !== "layer") return;
+  const id = el.dataset.o!;
+  const layer = el.dataset.l as OutputLayer;
+  const look = looks.find((l) => l.id === selected);
+  if (look) {
+    const o = list.find((x) => x.id === id);
+    if (!o) return;
+    look.screens[id] = { ...layersOf(o, look), [layer]: el.checked };
+    return storeLooks();
+  }
+  list = list.map((o) => (o.id === id ? normalizeOutput({ ...o, layers: { ...o.layers, [layer]: el.checked } }) : o));
+  saveList();
+  render();
 });
 
+hydrateIcons();
 bindTransitionPicker($<HTMLSelectElement>("lay-trans-kind"), $<HTMLInputElement>("lay-trans-secs"));
 
 // Screens added, renamed or rewired in Preferences show up here at once.
 const reload = (): void => {
   list = loadOutputs();
+  looks = loadLooks();
   render();
 };
 void listen(OUTPUTS_EVENT, reload);
-void listen("stage-layout", () => render());
-window.addEventListener("storage", (e) => e.key === OUTPUTS_STORAGE && reload());
-window.addEventListener("focus", reload);
+void listen(OUTPUT_DIAG_EVENT, () => renderDetail());
+window.addEventListener("storage", (e) => (e.key === OUTPUTS_STORAGE || e.key === LOOKS_STORAGE) && reload());
+window.addEventListener("focus", () => {
+  // Don't redraw under a name being typed.
+  if (!(document.activeElement instanceof HTMLInputElement && document.activeElement.dataset.f === "name")) reload();
+});
 
 render();

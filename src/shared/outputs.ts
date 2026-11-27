@@ -2,10 +2,11 @@
 // Kept per computer (localStorage, shared by the operator, Preferences and output windows), since
 // displays and NDI names belong to the machine, not the library.
 
-export type OutputLayer = "background" | "media" | "text" | "lowerThird" | "overlays" | "countdown";
+export type OutputLayer = "background" | "media" | "input" | "text" | "lowerThird" | "overlays" | "countdown";
 
 export const OUTPUT_LAYERS: { id: OutputLayer; name: string; hint: string }[] = [
   { id: "media", name: "Media", hint: "The picture or video playing behind the slides" },
+  { id: "input", name: "Video Input", hint: "A camera, screen, window, NDI source, web page or colour" },
   { id: "background", name: "Background", hint: "Each slide's own colour, picture or video" },
   { id: "text", name: "Text", hint: "The slide's words, extra text boxes and reference" },
   { id: "overlays", name: "Logos", hint: "Logo and bug overlays" },
@@ -72,10 +73,11 @@ export const MAX_SIZE = { w: 3840, h: 2160 };
 /** NDI sends at least this; "Match display" doesn't apply to it. */
 const NDI_DEFAULT = { w: 1920, h: 1080 };
 
-const ALL: Record<OutputLayer, boolean> = { background: true, media: true, text: true, lowerThird: false, overlays: true, countdown: true };
+const ALL: Record<OutputLayer, boolean> = { background: true, media: true, input: true, text: true, lowerThird: false, overlays: true, countdown: true };
 const only = (...on: OutputLayer[]): Record<OutputLayer, boolean> => ({
   background: on.includes("background"),
   media: on.includes("media"),
+  input: on.includes("input"),
   text: on.includes("text"),
   lowerThird: on.includes("lowerThird"),
   overlays: on.includes("overlays"),
@@ -113,6 +115,8 @@ export function normalizeOutput(raw: Partial<OutputConfig> & { id: string }): Ou
   const placeholder = dest === "display" && raw.placeholder === true;
   const layers = { ...ALL, lowerThird: false };
   for (const l of OUTPUT_LAYERS) if (typeof raw.layers?.[l.id] === "boolean") layers[l.id] = raw.layers[l.id];
+  // Settings from before Video Input had its own layer: inputs went with Media.
+  if (typeof raw.layers?.input !== "boolean" && typeof raw.layers?.media === "boolean") layers.input = raw.layers.media;
   let width = clampInt(raw.width, 0, MAX_SIZE.w, 0);
   let height = clampInt(raw.height, 0, MAX_SIZE.h, 0);
   if (!width || !height) [width, height] = dest === "ndi" || placeholder ? [NDI_DEFAULT.w, NDI_DEFAULT.h] : [0, 0];
@@ -209,7 +213,15 @@ export function outputSize(o: OutputConfig, display?: { width: number; height: n
 /** True when an output shows a video (so NDI has to send every frame, not just changes). */
 export function showsVideo(o: OutputConfig, f: { bg: { kind: string }; media?: { kind: string } | null; blackout: boolean }): boolean {
   if (o.view !== "show" || f.blackout) return false;
-  return (o.layers.media && (f.media?.kind === "video" || f.media?.kind === "camera" || f.media?.kind === "feed")) || (o.layers.background && f.bg.kind === "video");
+  return (o.layers.media && f.media?.kind === "video") || (o.layers.input && (f.media?.kind === "camera" || f.media?.kind === "feed")) || (o.layers.background && f.bg.kind === "video");
+}
+
+const INPUT_KINDS = new Set(["camera", "feed", "web", "color"]);
+
+/** Whether these layers draw what the media layer holds: a video input needs Video Input, a picture or video needs Media. */
+export function drawsMedia(L: Record<OutputLayer, boolean>, media: { kind: string } | null | undefined): boolean {
+  if (!media) return L.media || L.input;
+  return INPUT_KINDS.has(media.kind) ? L.input : L.media;
 }
 
 /** A readable display name: Windows' "\\.\DISPLAY2" and macOS's "Monitor #41059" say nothing to people. */
@@ -292,9 +304,9 @@ export function saveOutputDiag(diag: OutputDiagnostics): void {
 /** Which "Shows" preset a screen's layers match (Layout window), or "custom". */
 export function feedPresetOf(o: OutputConfig): string {
   const L = o.layers;
-  if (L.media && L.background && L.text && L.overlays && !L.lowerThird) return "audience";
-  if (!L.media && !L.background && L.text && !L.lowerThird) return "lyrics-only";
-  if (!L.media && !L.background && !L.text && L.lowerThird) return "stream";
+  if (L.media && L.input && L.background && L.text && L.overlays && !L.lowerThird) return "audience";
+  if (!L.media && !L.input && !L.background && L.text && !L.lowerThird) return "lyrics-only";
+  if (!L.media && !L.input && !L.background && !L.text && L.lowerThird) return "stream";
   return "custom";
 }
 
@@ -303,7 +315,7 @@ export function applyFeedPreset(o: OutputConfig, preset: string): void {
   const set = (...on: OutputLayer[]): void => {
     for (const l of OUTPUT_LAYERS) o.layers[l.id] = on.includes(l.id);
   };
-  if (preset === "audience") set("media", "background", "text", "overlays", "countdown");
+  if (preset === "audience") set("media", "input", "background", "text", "overlays", "countdown");
   else if (preset === "lyrics-only") set("text", "overlays");
   else if (preset === "stream") set("lowerThird");
 }

@@ -1,52 +1,71 @@
-/* The Layout window (layout.html). Reuses the screen list and field styles from prefs.css. */
+/* The Layout window (layout.html). Reuses the list and header styles from prefs.css. */
 #lay {
   height: 100vh;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 180px minmax(0, 1fr);
 }
 .lay-groups {
   flex: 1;
   min-height: 0;
 }
-.lay-group + .lay-group {
-  border-top: 1px solid var(--cfg-seam);
+.lay-live {
+  padding-top: 6px;
 }
 .lay-ghead {
   display: flex;
   align-items: center;
-  height: 32px;
-  padding: 0 12px;
-  background: rgba(0, 0, 0, 0.14);
-  border-bottom: 1px solid var(--cfg-border);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-.lay-foot {
-  align-items: flex-start;
-}
-.lay-title {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lay-role {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  height: 28px;
+  margin-top: 6px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--cfg-seam);
   color: var(--muted);
   font-size: 11.5px;
+  font-weight: 600;
 }
-.lay-role select {
-  height: 26px;
-  background: var(--cfg-ctrl-bg);
+.lay-add {
+  width: 22px;
+  height: 20px;
+}
+.lay-lrow {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+}
+.lay-lrow .cfg-row-name {
+  flex: 1;
+}
+.lay-lsub {
+  color: var(--muted);
+  font-size: 11px;
+}
+.lay-dot {
+  width: 6px;
+  height: 6px;
+  background: #30d158;
+  border-radius: 50%;
+}
+.lay-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.lay-main .cfg-detail {
+  flex: 1;
+}
+.lay-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lay-name {
+  max-width: 240px;
 }
 .lay-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 10px;
+  padding: 14px 18px;
 }
 .lay-empty {
   display: flex;
@@ -56,4 +75,110 @@
 }
 .lay-empty p {
   margin: 0;
+}
+
+/* Layers down, audience screens across; names right-aligned with their icon, a box per screen. */
+.lay-grid {
+  align-self: flex-start;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.lay-grid thead th {
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--cfg-border);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+.lay-sname {
+  display: inline-block;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.lay-grid tbody th {
+  padding: 6px 14px 6px 0;
+  border-right: 1px solid var(--cfg-border);
+  color: var(--text);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+.lay-lname {
+  vertical-align: middle;
+}
+.lay-lic {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--muted);
+  vertical-align: middle;
+}
+.lay-grid td {
+  min-width: 70px;
+  padding: 6px 10px;
+  text-align: center;
+}
+.lay-grid tbody tr:hover td,
+.lay-grid tbody tr:hover th {
+  background: rgba(255, 255, 255, 0.03);
+}
+.lay-na {
+  display: inline-flex;
+  color: #0a84ff;
+  opacity: 0.7;
+  vertical-align: middle;
+}
+.lay-check {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  background: var(--cfg-ctrl-bg, rgba(255, 255, 255, 0.08));
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 3px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.lay-check:checked {
+  background: #0a84ff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.2 6 9.6l4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+  border-color: #0a84ff;
+}
+.lay-check:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+
+/* Bottom bar: the default transition, and a way to the screen setup. */
+.lay-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 38px;
+  padding: 0 12px;
+  border-top: 1px solid var(--cfg-seam);
+}
+.lay-bar .grow {
+  flex: 1;
+}
+.lay-trans {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.lay-trans-ic {
+  display: inline-flex;
+}
+.lay-trans select,
+.lay-trans input {
+  height: 22px;
+  background: var(--cfg-ctrl-bg);
+  font-size: 11.5px;
+}
+.lay-trans input {
+  width: 44px;
 }

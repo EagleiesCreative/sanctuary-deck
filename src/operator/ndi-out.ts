@@ -1,7 +1,7 @@
 import { drawLook, easeInOut, lookAt, type TransitionKind } from "../shared/transitions";
 import { drawBackground, drawCover, drawLowerThirdOver, drawOverlays, drawText, lowerThirdFonts, lyricsFonts, objectImages } from "../shared/canvas-render";
 import { followClock, savedKeyColor } from "../shared/render";
-import { showsVideo, type OutputConfig } from "../shared/outputs";
+import { drawsMedia, showsVideo, type OutputConfig } from "../shared/outputs";
 import { type Frame, type MediaClock } from "../shared/types";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { toast } from "./dom";
@@ -124,7 +124,7 @@ function liveSize(el: HTMLElement): [number, number] {
 
 function pruneCameras(): void {
   const keep =
-    frame && !frame.blackout && isLive(frame.media?.kind) && [...senders.values()].some(({ cfg }) => cfg.view === "show" && cfg.layers.media)
+    frame && !frame.blackout && isLive(frame.media?.kind) && [...senders.values()].some(({ cfg }) => cfg.view === "show" && cfg.layers.input)
       ? `${frame.media!.kind}:${frame.media!.path}`
       : "";
   for (const [id, c] of cameras) {
@@ -154,7 +154,7 @@ function contentKey(o: OutputConfig, f: Frame): string {
   return JSON.stringify([
     f.blackout,
     o.screenColorOn ? o.screenColor : 0,
-    L.media ? (f.media ? [f.media.kind, f.media.path] : null) : 0,
+    f.media && drawsMedia(L, f.media) ? [f.media.kind, f.media.path] : null,
     L.background ? f.bg : 0,
     L.text ? [f.clearText, f.text, f.footer, f.theme, f.textFrame, f.boxes, f.textBelow, f.textLook] : 0,
     L.overlays ? f.overlays : 0,
@@ -182,7 +182,7 @@ async function draw(s: Sender, f: Frame): Promise<void> {
     ctx.fillRect(0, 0, w, h);
   }
   if (f.blackout) return;
-  if (L.media && f.media) {
+  if (f.media && drawsMedia(L, f.media)) {
     if (f.media.kind === "video") {
       const v = video(f.media.path, () => frame?.media ?? undefined);
       drawCover(ctx, v, v.videoWidth, v.videoHeight, w, h);

@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { icon } from "./shared/icons";
-import { savedKeyColor, savedStageLayout } from "./shared/render";
+import { savedKeyColor, savedStageLayout, STAGE_LAYOUT_STORAGE } from "./shared/render";
 import {
   loadOutputDiag,
   loadOutputs,
@@ -29,7 +29,7 @@ import {
   type OutputDiagnostics,
   type TestPattern,
 } from "./shared/outputs";
-import { type MonitorInfo } from "./shared/types";
+import { STAGE_LAYOUTS, type MonitorInfo } from "./shared/types";
 
 interface NdiStatus {
   available: boolean;
@@ -691,7 +691,11 @@ function renderDetail(): void {
     </div>
 
     <div class="cfg-lower">
-      <div class="cfg-target-head"><span>${esc(whereText(o))}</span><button type="button" class="cfg-link-btn" data-act="layout" title="Choose the layers or stage layout this screen shows">Layers &amp; Layout…</button></div>
+      <div class="cfg-target-head"><span>${esc(whereText(o))}</span>${
+        o.view === "stage"
+          ? `<label class="cfg-stg-pick">Stage layout <select data-f="stageLayout" aria-label="Stage layout">${STAGE_LAYOUTS.map((l) => `<option value="${esc(l.id)}"${l.id === savedStageLayout() ? " selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>`
+          : `<button type="button" class="btn" data-act="layout" title="Choose the layers this screen shows">Layout…</button>`
+      }</div>
       <div class="cfg-box">
         <div class="cfg-tabs" role="tablist" aria-label="Screen settings">
           ${tabs
@@ -735,6 +739,16 @@ function onChange(e: Event): void {
   const el = e.target as HTMLInputElement | HTMLSelectElement;
   if (el.id === "cfg-ident-on") {
     saveDiag({ identify: (el as HTMLInputElement).checked });
+    return render();
+  }
+  if (el.dataset.f === "stageLayout") {
+    // Every stage screen shares one layout; open stage windows switch at once.
+    try {
+      localStorage.setItem(STAGE_LAYOUT_STORAGE, el.value);
+    } catch {
+      /* this session only */
+    }
+    void emit("stage-layout", el.value);
     return render();
   }
   const gon = el.dataset.gon as GroupId | undefined;

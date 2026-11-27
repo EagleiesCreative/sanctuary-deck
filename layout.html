@@ -3,28 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sanctuary Deck — Layout</title>
+    <title>Layout</title>
   </head>
   <body>
     <div id="lay" class="scfg">
-      <aside class="cfg-side" aria-label="Screens">
-        <div id="lay-groups" class="lay-groups scroll"></div>
-        <footer class="cfg-foot lay-foot">
-          <button id="lay-displays" class="cfg-link-btn" type="button">Add or set up screens…</button>
-        </footer>
+      <aside class="cfg-side" aria-label="Looks">
+        <div id="lay-looks" class="lay-groups scroll"></div>
       </aside>
-      <main id="lay-detail" class="cfg-detail scroll"></main>
-    </div>
-    <!-- Moved into the detail pane where it applies (layout.ts). -->
-    <div id="lay-shared" hidden>
-      <div id="lay-trans" class="cfg-shared">
-        <span>Default Transition</span>
-        <span class="cfg-transpick">
-          <select id="lay-trans-kind" aria-label="Default transition"></select>
-          <input id="lay-trans-secs" class="trans-secs" aria-label="Transition length in seconds" />
-          <small>s</small>
-        </span>
-      </div>
+      <main class="lay-main">
+        <div id="lay-detail" class="cfg-detail scroll"></div>
+        <footer class="lay-bar">
+          <div id="lay-trans" class="lay-trans" title="Default transition between slides">
+            <span class="lay-trans-ic" data-icon="zap" data-size="13"></span>
+            <select id="lay-trans-kind" aria-label="Default transition"></select>
+            <input id="lay-trans-secs" class="trans-secs" aria-label="Transition length in seconds" />
+            <small>s</small>
+          </div>
+          <span class="grow"></span>
+          <button id="lay-displays" class="btn" type="button" title="Add or set up screens (Preferences ▸ Displays)">Screens…</button>
+        </footer>
+      </main>
     </div>
     <script type="module" src="/src/layout.ts"></script>
   </body>

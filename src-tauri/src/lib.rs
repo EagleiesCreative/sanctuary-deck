@@ -354,8 +354,8 @@ async fn open_layout(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let win = WebviewWindowBuilder::new(&app, "layout", WebviewUrl::App("layout.html".into()))
-        .title("Sanctuary Deck — Layout")
-        .inner_size(640.0, 440.0)
+        .title("Layout")
+        .inner_size(720.0, 440.0)
         .min_inner_size(520.0, 340.0)
         .center()
         .build()

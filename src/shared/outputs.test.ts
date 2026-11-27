@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFeedPreset, feedPresetOf, migrateOutputs, monitorArrangementRects, ndiSourceName, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
+import { applyFeedPreset, drawsMedia, feedPresetOf, migrateOutputs, monitorArrangementRects, ndiSourceName, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
 
 describe("outputs", () => {
   it("brings the old Audience/Stage displays and NDI switch into the list", () => {
@@ -83,5 +83,19 @@ describe("outputs", () => {
     }
     o.layers.media = true;
     expect(feedPresetOf(o)).toBe("custom");
+  });
+});
+
+describe("video input layer", () => {
+  it("draws inputs only with Video Input and pictures only with Media", () => {
+    const L = normalizeOutput({ id: "a", layers: { media: true, input: false } as never }).layers;
+    expect(drawsMedia(L, { kind: "video" })).toBe(true);
+    expect(drawsMedia(L, { kind: "camera" })).toBe(false);
+    expect(drawsMedia({ ...L, media: false, input: true }, { kind: "feed" })).toBe(true);
+    expect(drawsMedia({ ...L, media: false, input: true }, { kind: "image" })).toBe(false);
+  });
+  it("keeps older settings' inputs with Media", () => {
+    expect(normalizeOutput({ id: "a", layers: { media: false } as never }).layers.input).toBe(false);
+    expect(normalizeOutput({ id: "b", layers: { media: true } as never }).layers.input).toBe(true);
   });
 });
