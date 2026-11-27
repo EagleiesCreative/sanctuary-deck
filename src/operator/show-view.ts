@@ -185,7 +185,7 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
       : "";
   const cueTag =
     cue?.from === i
-      ? `<span class="cue-tag" title="${esc(cue.cue.name)}: shows behind this slide">${icon(cue.cue.kind === "video" ? "film" : cue.cue.kind === "input" ? "camera" : "image", 11)}${
+      ? `<span class="cue-tag" title="${esc(cue.cue.name)}: goes behind this slide and stays until a slide has its own">${icon(cue.cue.kind === "video" ? "film" : cue.cue.kind === "input" ? "camera" : "image", 11)}${
           opts.item !== undefined ? `<button data-act="cue-off" data-item="${opts.item}" data-i="${i}" title="Remove from this slide" aria-label="Remove ${esc(cue.cue.name)} from this slide">${icon("x", 10)}</button>` : ""
         }</span>`
       : "";

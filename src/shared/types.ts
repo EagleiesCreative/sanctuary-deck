@@ -32,7 +32,7 @@ export interface Slide {
   audio?: SlideAudio;
   /**
    * A picture, video or video input for the media layer while this slide is live (this slide
-   * only: see mediaCueAt).
+   * and the next slides until one has its own: see mediaCueAt).
    */
   media?: SlideMedia;
 }

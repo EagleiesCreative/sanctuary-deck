@@ -2,14 +2,13 @@ import { uid } from "../shared/store";
 import { type Song } from "../shared/types";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { lib, ui, persist, itemSong, live, liveOnShown, localPath } from "./state";
-import { mediaCueAt } from "../shared/store";
+import { lib, ui, persist, itemSong, live } from "./state";
 import { openPrefs, renderStack } from "./show-view";
 import { $, esc, SVG, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, extOf, baseName, toast, plural, delegate } from "./dom";
 import { icon } from "../shared/icons";
 import { previewAudio } from "./audio";
-import { dropPicture } from "./slide-pictures";
 import { mediaLayer, showLive, showMedia } from "./media-layer";
+import { applySlideMedia } from "./navigation";
 import { cameraVideo, camerasSupported, listCameras, type CameraInfo } from "../shared/camera";
 import { deviceFor, feedFor, INPUTS_EVENT, INPUTS_STORAGE, kindOf, loadInputs, type FeedSource, type VideoInput } from "../shared/inputs";
 import { captureSources, colorBlock, feedImage } from "../shared/live";
@@ -133,7 +132,7 @@ async function resolveNow(inp: VideoInput): Promise<Resolved> {
 }
 
 /** Shows a video input (by its id) on the media layer, as a slide that carries one goes live. Returns what it showed. */
-export async function showInput(id: string): Promise<string | null> {
+export async function showInput(id: string, stillWanted: () => boolean = () => true): Promise<string | null> {
   const inp = loadInputs().find((x) => x.id === id);
   if (!inp) {
     toast("That video input was removed: drop another one on the slide");
@@ -144,6 +143,7 @@ export async function showInput(id: string): Promise<string | null> {
     toast(`“${inp.name}” can't be shown: ${r && "problem" in r ? r.problem : "not found"}`);
     return null;
   }
+  if (!stillWanted()) return null;
   showLive(r.kind, r.path, inp.name);
   return r.path;
 }
@@ -243,8 +243,8 @@ export function addMediaPaths(paths: string[], name?: string): number {
 
 /**
  * Media dropped on a playlist slide always ends up inside that slide, never as a playlist item of
- * its own: a picture fills the slide behind its words (slide-pictures.ts), a sound plays
- * with the slide, and a video plays behind that slide (mediaCueAt).
+ * its own: a sound plays with the slide, and a picture or
+ * video goes behind it and the next slides until one has its own (mediaCueAt).
  */
 function dropOnSlide(item: number, i: number, id: string): void {
   const song = itemSong(item);
@@ -253,10 +253,6 @@ function dropOnSlide(item: number, i: number, id: string): void {
   if (!song || !song.slides[i] || !m) return;
   if (song.kind === "media" || song.kind === "audio") {
     toast("Drop it on a slide of a song, scripture or presentation");
-    return;
-  }
-  if (m.kind === "image") {
-    dropPicture(item, i, m);
     return;
   }
   if (m.kind === "audio") {
@@ -269,9 +265,16 @@ function dropOnSlide(item: number, i: number, id: string): void {
   song.slides[i].media = { id: m.id, kind: m.kind, path: m.path, name: m.name };
   persist();
   renderStack();
-  toast(`“${m.name}” goes behind slide ${i + 1}`);
+  toast(`“${m.name}” goes behind slide ${i + 1}${carriedNote(song, i)}`);
   // Already on air at or after that slide: show it now.
-  if (live.item === item && liveOnShown() && mediaCueAt(song, live.slide)?.from === i) showMedia({ ...m, path: localPath(m.path) });
+  if (live.item === item && live.slide >= i) applySlideMedia();
+}
+
+/** " and the next N slides": the slides after `i` that carry its media on. */
+function carriedNote(song: Song, i: number): string {
+  let carried = 0;
+  for (let k = i + 1; k < song.slides.length && !song.slides[k].media; k++) carried++;
+  return carried ? ` and the next ${plural(carried, "slide")}` : "";
 }
 
 /** Drags from the Video Inputs grid carry this before the input's id. */
@@ -297,8 +300,8 @@ function dropInput(item: number, i: number, inputId: string, asNew: boolean): vo
   else return;
   persist();
   renderStack();
-  toast(asNew ? `“${inp.name}” is now slide ${i + 1} of ${song.title}` : `“${inp.name}” goes behind slide ${i + 1}`);
-  if (live.item === item && liveOnShown() && mediaCueAt(song, live.slide)?.from === i) void showInput(inp.id);
+  toast(asNew ? `“${inp.name}” is now slide ${i + 1} of ${song.title}` : `“${inp.name}” goes behind slide ${i + 1}${carriedNote(song, i)}`);
+  if (live.item === item && live.slide >= i) applySlideMedia();
 }
 
 /** Where a new slide would go in a presentation's slides for a point: before the first card after it. */
@@ -313,7 +316,7 @@ function insertIndexAt(pres: HTMLElement, x: number, y: number): number {
 
 /**
  * Media dropped between or after a presentation's slides becomes a new slide in that presentation
- * (never a playlist item of its own): a picture inside it, a video behind it, or a sound with it.
+ * (never a playlist item of its own): a picture or video behind it, or a sound with it.
  */
 function dropNewSlide(item: number, at: number, id: string): void {
   if (id.startsWith(INPUT_DRAG)) return dropInput(item, at, id.slice(INPUT_DRAG.length), true);
@@ -326,15 +329,11 @@ function dropNewSlide(item: number, at: number, id: string): void {
   }
   const label = m.kind === "image" ? "Picture" : m.kind === "video" ? "Video" : "Audio";
   const slide: Song["slides"][number] = { id: uid(), label, text: "" };
-  if (m.kind === "video") slide.media = { id: m.id, kind: "video", path: m.path, name: m.name };
+  if (m.kind === "video" || m.kind === "image") slide.media = { id: m.id, kind: m.kind, path: m.path, name: m.name };
   if (m.kind === "audio") slide.audio = { path: m.path, name: m.name };
   song.slides.splice(at, 0, slide);
   // The slide on air keeps its place.
   if (live.item === item && live.slide >= at) live.slide++;
-  if (m.kind === "image") {
-    dropPicture(item, at, m);
-    return;
-  }
   persist();
   renderStack();
   toast(`“${m.name}” is now slide ${at + 1} of ${song.title}`);

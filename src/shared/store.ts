@@ -324,12 +324,15 @@ export function saveLibrary(lib: Library): void {
 }
 
 /**
- * The media cue on slide `i`: only that slide's own. Media dropped on a slide shows behind that
- * slide alone; the next slide without media takes it off again (navigation.ts).
+ * The media cue in force on slide `i`: the nearest slide at or before it that has one, so media
+ * dropped on slide 1 stays behind slides 2, 3… until a slide brings its own.
  */
 export function mediaCueAt(song: { slides: readonly Slide[] }, i: number): { cue: SlideMedia; from: number } | null {
-  const cue = song.slides[i]?.media;
-  return cue ? { cue, from: i } : null;
+  for (let k = Math.min(i, song.slides.length - 1); k >= 0; k--) {
+    const cue = song.slides[k].media;
+    if (cue) return { cue, from: k };
+  }
+  return null;
 }
 
 // Song folders nest: a folder is a path of names joined by "/" ("Hymns/Christmas").

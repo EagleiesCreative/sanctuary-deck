@@ -89,16 +89,16 @@ describe("mediaCueAt", () => {
   const vid = { kind: "video" as const, path: "/m/b.mp4", name: "b" };
   const slides = [{ id: "0" }, { id: "1", media: pic }, { id: "2" }, { id: "3", media: vid }, { id: "4" }].map((s) => ({ label: "", text: "", ...s }));
 
-  it("gives a slide its own media only, not the slides after it", () => {
+  it("carries a slide's media to the following slides until one has its own", () => {
     expect(mediaCueAt({ slides }, 0)).toBeNull();
     expect(mediaCueAt({ slides }, 1)).toEqual({ cue: pic, from: 1 });
-    expect(mediaCueAt({ slides }, 2)).toBeNull();
+    expect(mediaCueAt({ slides }, 2)).toEqual({ cue: pic, from: 1 });
     expect(mediaCueAt({ slides }, 3)).toEqual({ cue: vid, from: 3 });
-    expect(mediaCueAt({ slides }, 4)).toBeNull();
+    expect(mediaCueAt({ slides }, 4)).toEqual({ cue: vid, from: 3 });
   });
 
   it("copes with a slide number past the end", () => {
-    expect(mediaCueAt({ slides }, 99)).toBeNull();
+    expect(mediaCueAt({ slides }, 99)).toEqual({ cue: vid, from: 3 });
     expect(mediaCueAt({ slides: [] }, 0)).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import { ed, MAIN, objLook, selectBox } from "./editor/editor";
 import { deleteSong, editSelected, selectSlide } from "./editor/split";
 import { addPassage, addShownPassage, hasPassage, passageText } from "./scripture";
 import { push } from "./frame";
-import { goLive } from "./navigation";
+import { applySlideMedia, goLive } from "./navigation";
 import { addFromLibrary, addSection, moveItem, removeItem } from "./playlist";
 import { renderStack } from "./show-view";
 import { bringToFront, deleteObject, fitPicture } from "./slide-pictures";
@@ -78,6 +78,7 @@ function slideMenu(item: number, i: number, song: Song): MenuItem[] {
       run: () => {
         delete sl.media;
         slideChanged(item, i);
+        if (live.item === item && live.slide >= i) applySlideMedia(true);
       },
     });
   if (sl.audio && song.kind !== "audio")

@@ -12,8 +12,33 @@ import { showInput } from "./media";
 import { invoke } from "@tauri-apps/api/core";
 import { savedTransition } from "../shared/render";
 
-/** What a slide's own media put on the media layer (its path there), so the next slide can take it off. */
-let slideMediaPath: string | null = null;
+/** What slide media put on the media layer, so removing it from the slide can take it off. */
+let slideView: typeof mediaLayer.view = null;
+/** Counts slide changes, so a slow input that opens after the show moved on isn't shown. */
+let slideSeq = 0;
+
+/**
+ * Puts the media in force on the live slide on the media layer: the media of that slide or the
+ * nearest earlier one, so it carries on behind the next slides until a slide has its own. With
+ * `clearIfNone`, takes off what slide media put there when no slide media is in force any more.
+ */
+export function applySlideMedia(clearIfNone = false): void {
+  const seq = ++slideSeq;
+  const song = itemSong(live.item);
+  const at = song && liveOnShown() ? mediaCueAt(song, live.slide) : null;
+  if (!at) {
+    if (clearIfNone && slideView && mediaLayer.view === slideView) clearMedia();
+    return;
+  }
+  if (at.cue.kind === "input") {
+    void showInput(at.cue.path, () => seq === slideSeq).then((p) => {
+      if (p && seq === slideSeq) slideView = mediaLayer.view;
+    });
+    return;
+  }
+  showMedia({ id: at.cue.id ?? at.cue.path, kind: at.cue.kind, path: localPath(at.cue.path), name: at.cue.name });
+  slideView = mediaLayer.view;
+}
 
 // ---------------------------------------------------------------- navigation
 
@@ -70,19 +95,13 @@ export function goLive(item: number, slide: number, play = true): void {
     // A media cue puts its picture or video on the media layer; the next lyrics play over it.
     const m = lib.media.find((x) => x.id === song.mediaId);
     showMedia(m ?? { id: song.id, kind: song.bg.kind, path: localPath(song.bg.path), name: song.title });
+    slideView = null;
+    slideSeq++;
     syncVideoSound(null);
   } else {
-    // Media dropped on this slide goes on the media layer while this slide is live. Moving on to a
-    // slide without its own takes off what a slide put there (not what was shown by hand).
-    const at = mediaCueAt(song, slide);
-    if (at?.cue.kind === "input") void showInput(at.cue.path).then((p) => (slideMediaPath = p));
-    else if (at) {
-      slideMediaPath = localPath(at.cue.path);
-      showMedia({ id: at.cue.id ?? at.cue.path, kind: at.cue.kind, path: slideMediaPath, name: at.cue.name });
-    } else if (slideMediaPath && mediaLayer.view?.path === slideMediaPath) {
-      slideMediaPath = null;
-      clearMedia();
-    }
+    // Media dropped on this slide (or an earlier one) goes on the media layer; showMedia leaves it
+    // alone when it's already playing, so it carries on behind the next slides.
+    applySlideMedia();
     if (audio) playSlideAudio({ ...audio, path: localPath(audio.path) });
     else
       syncVideoSound(song.slides[slide].bg ?? song.bg ?? null, () => {

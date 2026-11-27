@@ -10,7 +10,7 @@ import { addMediaPaths } from "./media";
 import { listen } from "@tauri-apps/api/event";
 import { $, PPTX_EXT, TEXT_EXT, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT, delegate, fileTitle, toast } from "./dom";
 import { type EdMode, ed, addBox, deleteBox, curSlide, selectBox, boxFrame, setBoxFrame, boxRefs, boxTheme, renderStrip, placeCaretAtEnd, fontSearch, fitCanvas, blankSlide, clone, scopeSlides, edLyrics, MAIN } from "./editor/editor";
-import { ui, lib, persist, songOf, openKeys, itemSong } from "./state";
+import { ui, lib, persist, songOf, openKeys, itemSong, live } from "./state";
 import { initReflow } from "./editor/reflow";
 import { initObjects, showFrameNumbers } from "./editor/objects";
 import { cancelEditor, editSelected, setEdView, openEditor, saveEditor, deleteEditing, refreshEditor, selectSlide, splitSlide, mergeNext, applyStyle, applyBg, pickBackground, lyricsToDraft, renderReflowPreview, insertTag } from "./editor/split";
@@ -20,7 +20,7 @@ import { openPrefs, selectItem, renderPlaylist, refreshOutputs, renderStack } fr
 import { initOutputs } from "./outputs";
 import { moveItem, removeItem, addFromLibrary, addSection } from "./playlist";
 import { clearMedia } from "./media-layer";
-import { goLive, next, prev, toggleBlackout, toggleClear, clearAll, clearSlide, clearProps } from "./navigation";
+import { applySlideMedia, goLive, next, prev, toggleBlackout, toggleClear, clearAll, clearSlide, clearProps } from "./navigation";
 import { renderLibrary } from "./library";
 import { importMedia } from "./media";
 import { remember, burst, hist, redoEdit, undoEdit } from "./editor/undo";
@@ -166,11 +166,14 @@ export function initWiring(): void {
     const i = Number(el.dataset.i);
     if (act === "go") goLive(Number(el.dataset.item), i);
     else if (act === "cue-off") {
-      const sl = itemSong(Number(el.dataset.item))?.slides[i];
+      const item = Number(el.dataset.item);
+      const sl = itemSong(item)?.slides[i];
       if (sl?.media) {
         delete sl.media;
         persist();
         renderStack();
+        // On air at or after that slide: show what's in force now (or take it off).
+        if (live.item === item && live.slide >= i) applySlideMedia(true);
       }
     }
     else if (act === "pick") selectItem(i, false);

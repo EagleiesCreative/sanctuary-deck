@@ -521,6 +521,8 @@
               <button id="btn-blackout" data-icon="power" class="clr-b clr-black" style="--c: var(--live)" title="Blackout all outputs (B)" aria-label="Blackout" aria-pressed="false"></button>
             </div>
           </div>
+          <!-- Timeline players for the media layer's video and for slide audio (src/operator/players.ts). -->
+          <div id="players" class="players"></div>
           <!-- Kept for the code that fills them; not shown in this layout. -->
           <div hidden>
           <div class="now">
@@ -528,7 +530,6 @@
             <div id="live-sub" class="now-sub"></div>
             <div id="live-next" class="now-next" hidden></div>
           </div>
-            <div id="players" class="players"></div>
             <button id="btn-prev" class="btn icon quiet" title="Previous slide (←)" aria-label="Previous slide">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
             </button>
