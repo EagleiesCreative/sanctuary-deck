@@ -64,3 +64,38 @@ describe("parseRef with translated book names", () => {
     expect(ref?.wholeChapter).toBe(true);
   });
 });
+
+describe("Indonesian book names", () => {
+  // KJV-style fixture: English names only, so these resolve through the aliases alone.
+  const english = (): RawBible => {
+    const b = fixture();
+    b.books.forEach((x) => delete x.name);
+    return b;
+  };
+  const bible = () => {
+    const raw = english();
+    return { name: raw.name, abbr: raw.abbr, books: raw.books.map((x, i) => ({ name: String(i), chapters: x.chapters })) };
+  };
+
+  it.each([
+    ["Kej 1:1", 0],
+    ["Mzm 2", 18],
+    ["Mazmur 2:1", 18],
+    ["Yoh 3:16", 42],
+    ["Yohanes 3:16", 42],
+    ["1Yoh 1:9", 61],
+    ["1 Korintus 3:4-7", 45],
+    ["Kis 2:1", 43],
+    ["Kisah Para Rasul 2:1", 43],
+    ["Flp 3:13", 49],
+    ["Why 2:1", 65],
+    ["Im 1:1", 2],
+  ])("%s → book %i", (input, book) => {
+    expect(parseRef(bible(), input)?.bookIndex).toBe(book);
+  });
+
+  it("English abbreviations still work", () => {
+    expect(parseRef(bible(), "Jn 3:16")?.bookIndex).toBe(42);
+    expect(parseRef(bible(), "Ps 2")?.bookIndex).toBe(18);
+  });
+});

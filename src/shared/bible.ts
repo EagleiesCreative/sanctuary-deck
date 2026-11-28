@@ -104,8 +104,27 @@ const BOOKS: [string, ...string[]][] = [
 
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-/** The translation shipped with the app; others are imported by the user. */
+/** Indonesian (LAI) names and abbreviations, in the same order, so "Yoh 3:16" or "Mzm 23" work in any translation. */
+const ID_ALIASES: string[] = [
+  "kejadian kej", "keluaran kel", "imamat im", "bilangan bil", "ulangan ul", "yosua yos", "hakimhakim hakim hak", "rut",
+  "1samuel 1sam", "2samuel 2sam", "1rajaraja 1raja 1raj", "2rajaraja 2raja 2raj", "1tawarikh 1taw", "2tawarikh 2taw",
+  "ezra ezr", "nehemia neh", "ester est", "ayub ayb", "mazmur mzm", "amsal ams", "pengkhotbah pkh", "kidungagung kid",
+  "yesaya yes", "yeremia yer", "ratapan rat", "yehezkiel yeh", "daniel dan", "hosea hos", "yoel yl", "amos am",
+  "obaja ob", "yunus yun", "mikha mi", "nahum nah", "habakuk hab", "zefanya zef", "hagai hag", "zakharia za",
+  "maleakhi mal", "matius mat", "markus mrk", "lukas luk", "yohanes yoh", "kisahpararasul kisahrasul kis", "roma rm",
+  "1korintus 1kor", "2korintus 2kor", "galatia gal", "efesus ef", "filipi flp", "kolose kol", "1tesalonika 1tes",
+  "2tesalonika 2tes", "1timotius 1tim", "2timotius 2tim", "titus tit", "filemon flm", "ibrani ibr", "yakobus yak",
+  "1petrus 1ptr", "2petrus 2ptr", "1yohanes 1yoh", "2yohanes 2yoh", "3yohanes 3yoh", "yudas yud", "wahyu why",
+];
+
+/** Every accepted spelling of each book (normalised), English then Indonesian. */
+const ALIASES: string[][] = BOOKS.map(([name, ...aliases], i) => [norm(name), ...aliases, ...ID_ALIASES[i].split(" ")]);
+
+/** The default translation. */
 export const BUNDLED = "KJV";
+/** Translations shipped with the app, by abbreviation; others are imported by the user. */
+const SHIPPED: Record<string, string> = { KJV: "/bibles/kjv.json", TB: "/bibles/tb.json" };
+const isShipped = (abbr: string): boolean => Object.prototype.hasOwnProperty.call(SHIPPED, abbr);
 const ABBR = /^[A-Za-z0-9]{1,12}$/;
 
 /** Checks an imported Bible file and explains the first problem in plain words. */
@@ -143,14 +162,14 @@ export function loadBible(abbr = BUNDLED): Promise<Bible> {
   let p = cache.get(abbr);
   if (!p) {
     const json: Promise<unknown> =
-      abbr === BUNDLED
-        ? fetch("/bibles/kjv.json").then((r) => {
+      isShipped(abbr)
+        ? fetch(SHIPPED[abbr]).then((r) => {
             if (!r.ok) throw new Error(`Bible data not found (HTTP ${r.status})`);
             return r.json();
           })
         : invoke<string>("read_bible", { abbr }).then((text) => JSON.parse(text) as unknown);
     p = json
-      .then((raw) => toBible(abbr === BUNDLED ? (raw as RawBible) : validateBible(raw)))
+      .then((raw) => toBible(isShipped(abbr) ? (raw as RawBible) : validateBible(raw)))
       .catch((err: unknown) => {
         cache.delete(abbr); // allow a retry
         throw err;
@@ -160,10 +179,11 @@ export function loadBible(abbr = BUNDLED): Promise<Bible> {
   return p;
 }
 
-/** Abbreviations of every available translation, the bundled one first. */
+/** Abbreviations of every available translation, the shipped ones first. */
 export async function listBibles(): Promise<string[]> {
   const imported = await invoke<string[]>("list_bibles");
-  return [BUNDLED, ...imported.filter((a) => a !== BUNDLED)];
+  const shipped = Object.keys(SHIPPED);
+  return [...shipped, ...imported.filter((a) => !shipped.includes(a))];
 }
 
 /** Validates and stores an imported translation. Returns its abbreviation. */
@@ -176,7 +196,7 @@ export async function importBible(json: string): Promise<string> {
     throw err;
   }
   const abbr = raw.abbr.toUpperCase();
-  if (abbr === BUNDLED) throw new Error(`"${BUNDLED}" is built in; give the imported translation a different abbr.`);
+  if (isShipped(abbr)) throw new Error(`"${abbr}" is built in; give the imported translation a different abbr.`);
   await invoke("save_bible", { abbr, json: JSON.stringify({ ...raw, abbr }) });
   cache.delete(abbr);
   return abbr;
@@ -186,7 +206,7 @@ function resolveBook(bible: Bible, text: string): number {
   const q = norm(text);
   if (!q) return -1;
   // Exact name or alias first, then unambiguous prefix of a full name.
-  const exact = BOOKS.findIndex(([name, ...aliases]) => norm(name) === q || aliases.includes(q));
+  const exact = ALIASES.findIndex((aliases) => aliases.includes(q));
   if (exact >= 0) return exact;
   const prefix = bible.books.map((b, i) => (norm(b.name).startsWith(q) ? i : -1)).filter((i) => i >= 0);
   return prefix.length === 1 ? prefix[0] : prefix.length > 1 && q.length >= 3 ? prefix[0] : -1;
