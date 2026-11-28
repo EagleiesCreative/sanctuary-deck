@@ -49,6 +49,7 @@ jobs:
           # whisper.cpp doesn't rebuild when GGML_* changes, so a new key starts a fresh cache.
           prefix-key: v1-ggml-portable
 
+      # Also fetches the OMT libraries the app ships (scripts/fetch-omt.mjs, run after install).
       - name: Install packages
         run: npm ci
 
@@ -79,6 +80,7 @@ jobs:
           # whisper.cpp doesn't rebuild when GGML_* changes, so a new key starts a fresh cache.
           prefix-key: v1-ggml-portable
 
+      # Also fetches the OMT libraries the app ships (scripts/fetch-omt.mjs, run after install).
       - name: Install packages
         run: npm ci
 

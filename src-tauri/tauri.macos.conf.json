@@ -1,0 +1,8 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "macOS": {
+      "frameworks": ["omt/macos/libomt.dylib", "omt/macos/libvmx.dylib"]
+    }
+  }
+}

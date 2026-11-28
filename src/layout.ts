@@ -9,8 +9,10 @@ import "./layout.css";
 import { hydrateIcons, icon } from "./shared/icons";
 import { bindTransitionPicker, noBrowserMenu } from "./shared/render";
 import {
+  isNetwork,
   loadOutputDiag,
   loadOutputs,
+  networkLabel,
   normalizeOutput,
   OUTPUT_DIAG_EVENT,
   OUTPUT_LAYERS,
@@ -46,8 +48,8 @@ let selected = "live";
 const audience = (): OutputConfig[] => list.filter((o) => o.view !== "stage");
 const uid = (): string => `look-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const kindText = (o: OutputConfig): string =>
-  o.dest === "ndi" ? `NDI · ${o.ndiName ?? o.name}` : o.placeholder ? "Placeholder" : o.windowed ? "Windowed" : "Display";
-const notDrawn = (o: OutputConfig, l: OutputLayer): boolean => o.dest === "ndi" && l === "countdown";
+  isNetwork(o) ? `${networkLabel(o)} · ${o.ndiName ?? o.name}` : o.placeholder ? "Placeholder" : o.windowed ? "Windowed" : "Display";
+const notDrawn = (o: OutputConfig, l: OutputLayer): boolean => isNetwork(o) && l === "countdown";
 
 // A first preset, so there is always one to go back to.
 if (!looks.length && audience().length) {
@@ -98,7 +100,7 @@ function grid(look: Look | undefined): string {
     const cells = screens
       .map((o) =>
         notDrawn(o, l.id)
-          ? `<td><span class="lay-na" title="Not drawn on NDI">${icon("ban", 14)}</span></td>`
+          ? `<td><span class="lay-na" title="Not drawn on ${esc(networkLabel(o))}">${icon("ban", 14)}</span></td>`
           : `<td><input type="checkbox" class="lay-check" data-f="layer" data-o="${esc(o.id)}" data-l="${l.id}"${layersOf(o, look)[l.id] ? " checked" : ""} aria-label="${esc(`${l.name} on ${o.name}`)}" /></td>`,
       )
       .join("");

@@ -1,4 +1,4 @@
-// Outputs: every screen and NDI source Stagecast feeds, each with its own resolution and layers.
+// Outputs: every screen and NDI/OMT source Stagecast feeds, each with its own resolution and layers.
 // Kept per computer (localStorage, shared by the operator, Preferences and output windows), since
 // displays and NDI names belong to the machine, not the library.
 
@@ -14,7 +14,7 @@ export const OUTPUT_LAYERS: { id: OutputLayer; name: string; hint: string }[] = 
   { id: "countdown", name: "Countdown", hint: "A countdown shown to the audience" },
 ];
 
-/** What fills the picture where no layer is drawn. Transparent only means something on NDI. */
+/** What fills the picture where no layer is drawn. Transparent only means something on NDI and OMT. */
 export type Behind = "black" | "key" | "transparent";
 
 export type TestPattern = "off" | "grid" | "bars" | "focus";
@@ -27,9 +27,9 @@ export interface OutputDiagnostics {
 export interface OutputConfig {
   id: string;
   name: string;
-  /** Switched on: a display output's window is open, an NDI output is sending. */
+  /** Switched on: a display output's window is open, an NDI or OMT output is sending. */
   on: boolean;
-  dest: "display" | "ndi";
+  dest: "display" | NetworkDest;
   /** Display outputs: which display (index from list_monitors), and its name to find it again if the order changes. */
   monitor?: number;
   monitorName?: string;
@@ -37,7 +37,7 @@ export interface OutputConfig {
   placeholder?: boolean;
   /** Display outputs: a normal window instead of full screen (to test on one screen). */
   windowed?: boolean;
-  /** NDI outputs: the source name receivers see. */
+  /** NDI and OMT outputs: the source name receivers see. */
   ndiName?: string;
   /** "show" draws the chosen layers; "stage" is the band's confidence screen (current/next slide, clock, timer). */
   view: "show" | "stage";
@@ -53,6 +53,15 @@ export interface OutputConfig {
   brightness?: number;
   contrast?: number;
 }
+
+/** Network video transports: NDI, or OMT (Open Media Transport, the open-source alternative). */
+export type NetworkDest = "ndi" | "omt";
+
+/** True for outputs sent over the network (NDI or OMT) rather than shown on a display. */
+export const isNetwork = (o: Pick<OutputConfig, "dest">): o is OutputConfig & { dest: NetworkDest } => o.dest !== "display";
+
+/** "NDI" or "OMT" for a network output. */
+export const networkLabel = (o: Pick<OutputConfig, "dest">): string => (o.dest === "omt" ? "OMT" : "NDI");
 
 export const OUTPUTS_STORAGE = "stagecast.outputs";
 /** Sent when the list changes, so open windows apply it at once. */
@@ -70,7 +79,7 @@ export const RESOLUTIONS: { w: number; h: number; name: string }[] = [
   { w: 1024, h: 768, name: "1024 × 768 (4:3)" },
 ];
 export const MAX_SIZE = { w: 3840, h: 2160 };
-/** NDI sends at least this; "Match display" doesn't apply to it. */
+/** NDI and OMT send at least this; "Match display" doesn't apply to them. */
 const NDI_DEFAULT = { w: 1920, h: 1080 };
 
 const ALL: Record<OutputLayer, boolean> = { background: true, media: true, input: true, text: true, lowerThird: false, overlays: true, countdown: true };
@@ -111,7 +120,8 @@ const isHexColor = (s: unknown): s is string => typeof s === "string" && /^#[0-9
 
 /** Fills in and tidies one stored output, so older or hand-edited settings can't break a window. */
 export function normalizeOutput(raw: Partial<OutputConfig> & { id: string }): OutputConfig {
-  const dest = raw.dest === "ndi" ? "ndi" : "display";
+  const dest = raw.dest === "ndi" || raw.dest === "omt" ? raw.dest : "display";
+  const net = dest !== "display";
   const placeholder = dest === "display" && raw.placeholder === true;
   const layers = { ...ALL, lowerThird: false };
   for (const l of OUTPUT_LAYERS) if (typeof raw.layers?.[l.id] === "boolean") layers[l.id] = raw.layers[l.id];
@@ -119,15 +129,15 @@ export function normalizeOutput(raw: Partial<OutputConfig> & { id: string }): Ou
   if (typeof raw.layers?.input !== "boolean" && typeof raw.layers?.media === "boolean") layers.input = raw.layers.media;
   let width = clampInt(raw.width, 0, MAX_SIZE.w, 0);
   let height = clampInt(raw.height, 0, MAX_SIZE.h, 0);
-  if (!width || !height) [width, height] = dest === "ndi" || placeholder ? [NDI_DEFAULT.w, NDI_DEFAULT.h] : [0, 0];
-  const behind: Behind = raw.behind === "key" || (raw.behind === "transparent" && dest === "ndi") ? raw.behind : "black";
+  if (!width || !height) [width, height] = net || placeholder ? [NDI_DEFAULT.w, NDI_DEFAULT.h] : [0, 0];
+  const behind: Behind = raw.behind === "key" || (raw.behind === "transparent" && net) ? raw.behind : "black";
   const screenColor = isHexColor(raw.screenColor) ? raw.screenColor.toLowerCase() : undefined;
   const screenColorOn = raw.screenColorOn === true ? true : undefined;
   const brightness = clampInt(raw.brightness, 50, 150, 100);
   const contrast = clampInt(raw.contrast, 50, 150, 100);
   return {
     id: String(raw.id),
-    name: (typeof raw.name === "string" && raw.name.trim()) || (dest === "ndi" ? "NDI" : placeholder ? "Placeholder" : "Output"),
+    name: (typeof raw.name === "string" && raw.name.trim()) || (net ? networkLabel({ dest }) : placeholder ? "Placeholder" : "Output"),
     on: placeholder ? false : raw.on === true,
     dest,
     ...(dest === "display"
@@ -150,7 +160,7 @@ export function normalizeOutput(raw: Partial<OutputConfig> & { id: string }): Ou
   };
 }
 
-/** An NDI source name receivers can show: one line, at most 60 characters. */
+/** An NDI or OMT source name receivers can show: one line, at most 60 characters. */
 export function ndiSourceName(s: string): string {
   return s.replace(/[\r\n\t]+/g, " ").trim().slice(0, 60) || "Sanctuary Deck";
 }
@@ -210,7 +220,7 @@ export function outputSize(o: OutputConfig, display?: { width: number; height: n
   return display ? { w: Math.round(display.width / display.scale), h: Math.round(display.height / display.scale) } : null;
 }
 
-/** True when an output shows a video (so NDI has to send every frame, not just changes). */
+/** True when an output shows a video (so NDI/OMT have to send every frame, not just changes). */
 export function showsVideo(o: OutputConfig, f: { bg: { kind: string }; media?: { kind: string } | null; blackout: boolean }): boolean {
   if (o.view !== "show" || f.blackout) return false;
   return (o.layers.media && f.media?.kind === "video") || (o.layers.input && (f.media?.kind === "camera" || f.media?.kind === "feed")) || (o.layers.background && f.bg.kind === "video");

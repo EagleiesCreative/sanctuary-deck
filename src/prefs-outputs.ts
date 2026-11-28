@@ -9,10 +9,12 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { icon } from "./shared/icons";
 import { savedKeyColor, savedStageLayout, STAGE_LAYOUT_STORAGE } from "./shared/render";
 import {
+  isNetwork,
   loadOutputDiag,
   loadOutputs,
   MAX_SIZE,
   monitorArrangementRects,
+  networkLabel,
   ndiSourceName,
   newOutput,
   normalizeOutput,
@@ -25,12 +27,14 @@ import {
   RESOLUTIONS,
   saveOutputDiag,
   saveOutputs,
+  type NetworkDest,
   type OutputConfig,
   type OutputDiagnostics,
   type TestPattern,
 } from "./shared/outputs";
 import { STAGE_LAYOUTS, type MonitorInfo } from "./shared/types";
 
+/** A network transport's state (ndi_status / omt_status). */
 interface NdiStatus {
   available: boolean;
   error: string | null;
@@ -61,7 +65,7 @@ const groupOf = (o: OutputConfig): GroupId => (o.view === "stage" ? "stage" : "a
 
 let list: OutputConfig[] = [];
 let monitors: MonitorInfo[] = [];
-let ndi: NdiStatus | null = null;
+let net: Record<NetworkDest, NdiStatus | null> = { ndi: null, omt: null };
 let selected = "";
 let tab: TabId = "hardware";
 let menuFor: GroupId | null = null;
@@ -102,7 +106,7 @@ function sizeText(o: OutputConfig): string {
 }
 
 function whereText(o: OutputConfig): string {
-  if (o.dest === "ndi") return `NDI · ${o.ndiName ?? o.name}`;
+  if (isNetwork(o)) return `${networkLabel(o)} · ${o.ndiName ?? o.name}`;
   if (o.placeholder) return o.name.startsWith("Placeholder") ? o.name : `Placeholder · ${o.name}`;
   const m = monitorOf(o);
   if (m) return displayLabel(m);
@@ -151,7 +155,7 @@ function renderArrangement(activeIndex: number, compact = false): string {
 // ------------------------------------------------------------ sidebar
 
 function rowBadge(o: OutputConfig): string {
-  if (o.dest === "ndi") return `<span class="cfg-badge">NDI</span>`;
+  if (isNetwork(o)) return `<span class="cfg-badge">${networkLabel(o)}</span>`;
   if (o.placeholder) return `<span class="cfg-badge">Placeholder</span>`;
   if (o.windowed) return `<span class="cfg-badge">Win</span>`;
   if (o.view === "show" && o.behind === "key") return `<span class="cfg-badge">Key</span>`;
@@ -235,14 +239,18 @@ function devicePickerHtml(mode: "add" | "assign", current?: OutputConfig, group:
 
   if (mode === "assign") {
     const isNdi = current?.dest === "ndi";
+    const isOmt = current?.dest === "omt";
     const isWin = current?.dest === "display" && !current.placeholder && !!current.windowed;
     const isPh = !!current?.placeholder;
     return `<div class="cfg-mtitle">System</div>
       ${sysRows}
       <div class="cfg-msep"></div>
-      <div class="cfg-mtitle">NDI</div>
+      <div class="cfg-mtitle">Network</div>
       <button type="button" role="menuitem" class="cfg-mitem${isNdi ? " cur" : ""}" data-assign="ndi">
         <span>NDI Network Stream</span><small>▸</small>
+      </button>
+      <button type="button" role="menuitem" class="cfg-mitem${isOmt ? " cur" : ""}" data-assign="omt">
+        <span>OMT Network Stream</span><small>Open Media Transport ▸</small>
       </button>
       <div class="cfg-msep"></div>
       <div class="cfg-mtitle">Placeholder</div>
@@ -260,6 +268,11 @@ function devicePickerHtml(mode: "add" | "assign", current?: OutputConfig, group:
       : `<button type="button" role="menuitem" class="cfg-mitem" data-mact="p:ndi-lyrics"><span>New NDI · Lyrics</span><small>1080p Alpha ▸</small></button>
          <button type="button" role="menuitem" class="cfg-mitem" data-mact="p:ndi-lower"><span>New NDI · Lower Third</span><small>1080p Alpha ▸</small></button>
          <button type="button" role="menuitem" class="cfg-mitem" data-mact="p:ndi-program"><span>New NDI · Full Picture</span><small>720p Video ▸</small></button>`;
+  // OMT: one starting point; every NDI preset can also be switched to OMT afterwards.
+  const omtItem =
+    group === "stage"
+      ? `<button type="button" role="menuitem" class="cfg-mitem" data-mact="omt-stage"><span>New OMT Stage Feed</span><small>1080p ▸</small></button>`
+      : `<button type="button" role="menuitem" class="cfg-mitem" data-mact="omt-lyrics"><span>New OMT · Lyrics</span><small>1080p Alpha ▸</small></button>`;
 
   const keyItems =
     group === "audience"
@@ -272,8 +285,9 @@ function devicePickerHtml(mode: "add" | "assign", current?: OutputConfig, group:
   return `<div class="cfg-mtitle">System</div>
     ${sysRows}
     <div class="cfg-msep"></div>
-    <div class="cfg-mtitle">NDI</div>
+    <div class="cfg-mtitle">Network</div>
     ${ndiItems}
+    ${omtItem}
     ${keyItems}
     <div class="cfg-msep"></div>
     <div class="cfg-mtitle">Placeholder</div>
@@ -323,6 +337,16 @@ function addFromMenu(g: GroupId, act: string): void {
     o.height = 1080;
     o.name = freshName("NDI Stage");
     o.ndiName = ndiSourceName(freshName("Sanctuary Stage"));
+  } else if (act === "omt-lyrics" || act === "omt-stage") {
+    o = newOutput(act === "omt-stage" ? "ndi-program" : "ndi-lyrics", id);
+    o.dest = "omt";
+    if (act === "omt-stage") {
+      o.view = "stage";
+      o.width = 1920;
+      o.height = 1080;
+    }
+    o.name = freshName(act === "omt-stage" ? "OMT Stage" : "OMT Lyrics");
+    o.ndiName = ndiSourceName(freshName(act === "omt-stage" ? "Sanctuary Stage" : "Sanctuary Lyrics"));
   } else if (act.startsWith("p:")) {
     o = newOutput(act.slice(2), id);
     o.name = freshName(o.name);
@@ -352,8 +376,8 @@ function addFromMenu(g: GroupId, act: string): void {
 }
 
 function assignDevice(o: OutputConfig, target: string): void {
-  if (target === "ndi") {
-    o.dest = "ndi";
+  if (target === "ndi" || target === "omt") {
+    o.dest = target;
     o.placeholder = undefined;
     o.windowed = undefined;
     if (!o.width || !o.height) {
@@ -395,7 +419,7 @@ function assignDevice(o: OutputConfig, target: string): void {
 // ------------------------------------------------------------ detail & visual canvas
 
 function deliveryValue(o: OutputConfig): string {
-  if (o.dest === "ndi") return "ndi";
+  if (isNetwork(o)) return o.dest;
   if (o.placeholder) return "placeholder";
   if (o.windowed) return "windowed";
   return "fullscreen";
@@ -442,7 +466,7 @@ function preview(o: OutputConfig): string {
       ${L.text ? `<span class="pv-text">Amazing grace, how sweet the sound<br />That saved a wretch like me</span>` : ""}
       ${L.overlays ? `<span class="pv-logo">LOGO</span>` : ""}
       ${L.lowerThird ? `<span class="pv-lt"><b>Pastor David Chen</b><i>Grace Fellowship</i></span>` : ""}
-      ${L.countdown && o.dest !== "ndi" ? `<span class="pv-cd">04:42</span>` : ""}`;
+      ${L.countdown && !isNetwork(o) ? `<span class="pv-cd">04:42</span>` : ""}`;
   }
 
   const ident = diag.identify
@@ -454,17 +478,22 @@ function preview(o: OutputConfig): string {
 }
 
 function ndiLine(o: OutputConfig): string {
-  if (o.dest !== "ndi") return "";
+  if (!isNetwork(o)) return "";
+  const label = networkLabel(o);
+  const st = net[o.dest];
   let text: string;
   let cls = "";
-  if (ndi && !ndi.available) {
-    text = "NDI Tools not found. Install NDI Tools (ndi.video/tools), then reopen Sanctuary Deck.";
+  if (st && !st.available) {
+    text =
+      o.dest === "omt"
+        ? `OMT could not start: ${st.error ?? "its libraries are missing"}. Reinstall Sanctuary Deck.`
+        : "NDI Tools not found. Install NDI Tools (ndi.video/tools), then reopen Sanctuary Deck.";
     cls = " err";
-  } else if (!o.on) text = "NDI stream is currently switched off.";
+  } else if (!o.on) text = `${label} stream is currently switched off.`;
   else {
-    const src = ndi?.sources.find((x) => x.id === o.id);
+    const src = st?.sources.find((x) => x.id === o.id);
     const n = src?.connections ?? 0;
-    text = src ? `NDI live · ${n === 0 ? "waiting for receiver" : n === 1 ? "1 receiver connected" : `${n} receivers connected`}.` : "Starting NDI sender…";
+    text = src ? `${label} live · ${n === 0 ? "waiting for receiver" : n === 1 ? "1 receiver connected" : `${n} receivers connected`}.` : `Starting ${label} sender…`;
   }
   const video =
     o.view === "show" && (o.layers.media || o.layers.background)
@@ -483,7 +512,7 @@ function resOptions(o: OutputConfig): string {
 }
 
 function hardwareTab(o: OutputConfig): string {
-  const isNdi = o.dest === "ndi";
+  const isNdi = isNetwork(o);
   const m = monitorOf(o);
   const s = effectiveSize(o);
   const nativeMatch = !isNdi && !o.placeholder && o.width === 0 && o.height === 0;
@@ -491,7 +520,7 @@ function hardwareTab(o: OutputConfig): string {
   const outLabel =
     !isNdi && !o.placeholder && m
       ? `${renderArrangement(m.index, true)}<span class="cfg-out-txt">${esc(displayLabel(m))}</span>`
-      : `<span class="cfg-out-tag">${isNdi ? "NDI" : o.placeholder ? "PH" : o.windowed ? "WIN" : "DISP"}</span><span class="cfg-out-txt">${esc(whereText(o))}</span>`;
+      : `<span class="cfg-out-tag">${isNdi ? networkLabel(o) : o.placeholder ? "PH" : o.windowed ? "WIN" : "DISP"}</span><span class="cfg-out-txt">${esc(whereText(o))}</span>`;
 
   const rightControl = isNdi
     ? `<label>Resolution <select data-f="res">${resOptions(o)}</select></label>`
@@ -505,7 +534,7 @@ function hardwareTab(o: OutputConfig): string {
   const nameRow = isNdi
     ? `<div class="cfg-meta-row">
         <span class="cfg-meta-k">Source:</span>
-        <input class="cfg-meta-in" data-f="ndiName" value="${esc(o.ndiName ?? "")}" spellcheck="false" aria-label="NDI source name" />
+        <input class="cfg-meta-in" data-f="ndiName" value="${esc(o.ndiName ?? "")}" spellcheck="false" aria-label="${networkLabel(o)} source name" />
       </div>`
     : `<div class="cfg-meta-row">
         <span class="cfg-meta-k">Name:</span>
@@ -576,7 +605,7 @@ function alphaTab(o: OutputConfig): string {
       <label>Keying &amp; Transparency
         <select data-f="alphaMode">
           <option value="none"${mode === "none" ? " selected" : ""}>Normal (Opaque RGB)</option>
-          <option value="straight-alpha"${mode === "straight-alpha" ? " selected" : ""}>Straight Alpha (Transparent NDI)</option>
+          <option value="straight-alpha"${mode === "straight-alpha" ? " selected" : ""}>Straight Alpha (Transparent NDI/OMT)</option>
           <option value="chroma"${mode === "chroma" ? " selected" : ""}>Chroma Key (Solid Key Colour)</option>
           <option value="luma"${mode === "luma" ? " selected" : ""}>Luma Key (Lyrics on Solid Black)</option>
         </select>
@@ -584,7 +613,7 @@ function alphaTab(o: OutputConfig): string {
       <div class="${mode === "chroma" ? "" : "cfg-dim"}" data-slot="cfg-key"></div>
     </div>
     <p class="cfg-note">
-      Use <b>Straight Alpha</b> for NDI inputs in OBS or vMix (no keyer setup required). Use <b>Chroma Key</b> or <b>Luma Key</b> when feeding an HDMI switcher such as an ATEM Mini.
+      Use <b>Straight Alpha</b> for NDI or OMT inputs in OBS or vMix (no keyer setup required). Use <b>Chroma Key</b> or <b>Luma Key</b> when feeding an HDMI switcher such as an ATEM Mini.
     </p>`;
 }
 
@@ -628,7 +657,7 @@ function placeShared(): void {
 function statusPill(o: OutputConfig): string {
   if (o.placeholder) return `<span class="cfg-pill">Placeholder</span>`;
   if (!o.on) return `<span class="cfg-pill">Off</span>`;
-  const label = o.dest === "ndi" ? "NDI Live" : o.windowed ? "Windowed" : "Live";
+  const label = isNetwork(o) ? `${networkLabel(o)} Live` : o.windowed ? "Windowed" : "Live";
   return `<span class="cfg-pill live">${label}</span>`;
 }
 
@@ -683,6 +712,7 @@ function renderDetail(): void {
           <option value="fullscreen"${deliv === "fullscreen" ? " selected" : ""}>Single</option>
           <option value="windowed"${deliv === "windowed" ? " selected" : ""}>Windowed</option>
           <option value="ndi"${deliv === "ndi" ? " selected" : ""}>NDI Stream</option>
+          <option value="omt"${deliv === "omt" ? " selected" : ""}>OMT Stream</option>
           <option value="placeholder"${deliv === "placeholder" ? " selected" : ""}>Placeholder</option>
         </select>
         <span class="cfg-canvas-hint">${esc(aspectShort(s))} Output Canvas</span>
@@ -791,7 +821,7 @@ function onChange(e: Event): void {
       );
     case "delivery":
       return update(id, (o) => {
-        if (value === "ndi") assignDevice(o, "ndi");
+        if (value === "ndi" || value === "omt") assignDevice(o, value);
         else if (value === "placeholder") assignDevice(o, "placeholder");
         else if (value === "windowed") assignDevice(o, "win");
         else {
@@ -806,7 +836,7 @@ function onChange(e: Event): void {
     case "alphaMode":
       return update(id, (o) => {
         if (value === "straight-alpha") {
-          if (o.dest !== "ndi") assignDevice(o, "ndi");
+          if (!isNetwork(o)) assignDevice(o, "ndi");
           o.behind = "transparent";
           o.layers.media = false;
         } else if (value === "chroma") {
@@ -959,11 +989,11 @@ async function refreshMonitors(rerender = true): Promise<void> {
 }
 
 async function refreshNdi(): Promise<void> {
-  try {
-    ndi = await invoke<NdiStatus>("ndi_status");
-  } catch {
-    ndi = null;
-  }
+  const status = (cmd: string): Promise<NdiStatus | null> => invoke<NdiStatus>(cmd).catch(() => null);
+  // OMT is only asked about once an OMT output exists, so its libraries aren't loaded for nothing.
+  const omt = list.some((o) => o.dest === "omt");
+  const [ndi, omtStatus] = await Promise.all([status("ndi_status"), omt ? status("omt_status") : Promise.resolve(null)]);
+  net = { ndi, omt: omtStatus };
   const o = list.find((x) => x.id === selected);
   const el = document.getElementById("cfg-ndi");
   if (o && el) el.outerHTML = ndiLine(o);

@@ -5,7 +5,7 @@
 // toolbar has a small on/off toggle per output; everything else about an output is set in Preferences.
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { loadOutputs, OUTPUTS_EVENT, OUTPUTS_STORAGE, prettyDisplay, saveOutputs, type OutputConfig } from "../shared/outputs";
+import { isNetwork, loadOutputs, networkLabel, OUTPUTS_EVENT, OUTPUTS_STORAGE, prettyDisplay, saveOutputs, type NetworkDest, type OutputConfig } from "../shared/outputs";
 import type { MonitorInfo } from "../shared/types";
 import { $, esc, toast } from "./dom";
 import { ui } from "./state";
@@ -14,7 +14,8 @@ import { setNdiOutputs } from "./ndi-out";
 
 /** What each display output's window was opened with (display, view, windowed), to notice changes. */
 const opened = new Map<string, string>();
-let ndiKey = "";
+/** What each transport's senders were last set to, so unchanged lists aren't sent again. */
+const netKeys: Record<NetworkDest, string> = { ndi: "", omt: "" };
 let busy = false;
 let again = false;
 
@@ -111,21 +112,22 @@ async function syncOnce(): Promise<void> {
     if (w.out && !list.some((o) => o.id === w.out && o.on && o.dest === "display")) await invoke("close_output_id", { out: w.out });
   }
 
-  // ---- NDI outputs
-  const ndi = list.filter((o) => o.on && o.dest === "ndi");
-  const key = JSON.stringify(ndi.map((o) => [o.id, o.ndiName]));
-  if (key !== ndiKey) {
+  // ---- NDI and OMT outputs: each transport runs one sender per output that is on.
+  for (const dest of ["ndi", "omt"] as const) {
+    const on = list.filter((o) => o.on && o.dest === dest);
+    const key = JSON.stringify(on.map((o) => [o.id, o.ndiName]));
+    if (key === netKeys[dest]) continue;
     try {
-      await invoke("ndi_set_sources", { sources: ndi.map((o) => ({ id: o.id, name: o.ndiName ?? o.name })) });
-      ndiKey = key;
+      await invoke(`${dest}_set_sources`, { sources: on.map((o) => ({ id: o.id, name: o.ndiName ?? o.name })) });
+      netKeys[dest] = key;
     } catch (err) {
-      for (const o of ndi) o.on = false;
+      for (const o of on) o.on = false;
       changed = true;
-      ndiKey = "";
-      toast(`NDI could not start: ${String(err)}`);
+      netKeys[dest] = "";
+      toast(`${dest === "omt" ? "OMT" : "NDI"} could not start: ${String(err)}`);
     }
   }
-  setNdiOutputs(list.filter((o) => o.on && o.dest === "ndi"));
+  setNdiOutputs(list.filter((o) => o.on && isNetwork(o)));
 
   if (changed) {
     saveOutputs(list);
@@ -160,13 +162,13 @@ export function renderOutputToggles(): void {
   host.innerHTML = list.length
     ? list
         .map((o) => {
-          const where = o.dest === "ndi" ? `NDI “${o.ndiName}”` : o.monitorName ? `on ${o.monitorName}` : "display";
+          const where = isNetwork(o) ? `${networkLabel(o)} “${o.ndiName}”` : o.monitorName ? `on ${o.monitorName}` : "display";
           const size = o.width ? ` · ${o.width}×${o.height}` : "";
-          const label = o.dest === "ndi" ? o.name.replace(/^NDI\s+/i, "") || o.name : o.name;
-          return `<button class="tbb out-btn${o.on ? " on" : ""}" data-id="${esc(o.id)}" aria-pressed="${o.on}" title="${esc(`${o.name}: ${where}${size}. Click to turn ${o.on ? "off" : "on"}; right-click for settings.`)}"><span class="tbb-ic"><span class="out-ring"></span></span><span class="tbb-lb">${esc(label)}${o.dest === "ndi" ? '<span class="out-ndi">NDI</span>' : ""}</span></button>`;
+          const label = isNetwork(o) ? o.name.replace(/^(NDI|OMT)\s+/i, "") || o.name : o.name;
+          return `<button class="tbb out-btn${o.on ? " on" : ""}" data-id="${esc(o.id)}" aria-pressed="${o.on}" title="${esc(`${o.name}: ${where}${size}. Click to turn ${o.on ? "off" : "on"}; right-click for settings.`)}"><span class="tbb-ic"><span class="out-ring"></span></span><span class="tbb-lb">${esc(label)}${isNetwork(o) ? `<span class="out-ndi">${networkLabel(o)}</span>` : ""}</span></button>`;
         })
         .join("")
-    : `<button class="tbb out-btn" data-act="setup" title="Set up screens and NDI"><span class="tbb-ic"><span class="out-ring"></span></span><span class="tbb-lb">Outputs</span></button>`;
+    : `<button class="tbb out-btn" data-act="setup" title="Set up screens, NDI and OMT"><span class="tbb-ic"><span class="out-ring"></span></span><span class="tbb-lb">Outputs</span></button>`;
 }
 
 /** Wires the toolbar toggles and keeps outputs in step with Preferences. Called once from wiring.ts. */

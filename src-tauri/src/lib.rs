@@ -3,7 +3,9 @@ mod feeds;
 mod listen;
 mod models;
 mod ndi;
+mod omt;
 mod remote;
+mod senders;
 mod shared;
 mod slides;
 mod storage;
@@ -793,7 +795,7 @@ async fn audio_status() -> Result<audio::Status, String> {
 
 /// NDI on or off, whether NDI Tools is installed, and how many receivers are connected.
 #[tauri::command]
-async fn ndi_status() -> Result<ndi::Status, String> {
+async fn ndi_status() -> Result<senders::Status, String> {
     blocking(|| Ok(ndi::status())).await
 }
 
@@ -805,7 +807,7 @@ struct NdiSourceSpec {
 
 /// Runs exactly these NDI senders (one per NDI output that is on); an empty list stops NDI.
 #[tauri::command]
-async fn ndi_set_sources(sources: Vec<NdiSourceSpec>) -> Result<ndi::Status, String> {
+async fn ndi_set_sources(sources: Vec<NdiSourceSpec>) -> Result<senders::Status, String> {
     blocking(move || {
         ndi::set_sources(sources.into_iter().map(|s| (s.id, s.name)).collect())?;
         Ok(ndi::status())
@@ -822,7 +824,7 @@ async fn ndi_stop() -> Result<(), String> {
     .await
 }
 
-/// One RGBA picture for an NDI output, as raw bytes with `x-source` (the output id),
+/// One RGBA picture for an NDI or OMT output, as raw bytes with `x-source` (the output id),
 /// `x-width` and `x-height` headers.
 #[tauri::command]
 async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
@@ -841,12 +843,41 @@ async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
             .parse::<u32>()
             .map_err(|_| format!("bad {key}"))
     };
-    ndi::set_frame(
-        header("x-source")?,
-        dim("x-width")?,
-        dim("x-height")?,
-        bytes.clone(),
-    )
+    let (source, w, h) = (header("x-source")?, dim("x-width")?, dim("x-height")?);
+    // OMT outputs share this command; their pictures say so with `x-transport: omt`.
+    match request
+        .headers()
+        .get("x-transport")
+        .and_then(|v| v.to_str().ok())
+    {
+        Some("omt") => omt::set_frame(source, w, h, bytes.clone()),
+        _ => ndi::set_frame(source, w, h, bytes.clone()),
+    }
+}
+
+/// OMT outputs on or off, whether the OMT libraries loaded, and how many receivers are connected.
+#[tauri::command]
+async fn omt_status() -> Result<senders::Status, String> {
+    blocking(|| Ok(omt::status())).await
+}
+
+/// Runs exactly these OMT senders (one per OMT output that is on); an empty list stops OMT.
+#[tauri::command]
+async fn omt_set_sources(sources: Vec<NdiSourceSpec>) -> Result<senders::Status, String> {
+    blocking(move || {
+        omt::set_sources(sources.into_iter().map(|s| (s.id, s.name)).collect())?;
+        Ok(omt::status())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn omt_stop() -> Result<(), String> {
+    blocking(|| {
+        omt::stop();
+        Ok(())
+    })
+    .await
 }
 
 /// One RGBA picture for the live stream, as raw bytes with `x-width` and `x-height` headers.
@@ -1291,6 +1322,9 @@ pub fn run() {
             ndi_set_sources,
             ndi_stop,
             ndi_frame,
+            omt_status,
+            omt_set_sources,
+            omt_stop,
             audio_devices,
             audio_set_device,
             audio_play,

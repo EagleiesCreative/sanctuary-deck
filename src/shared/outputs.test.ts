@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFeedPreset, drawsMedia, feedPresetOf, migrateOutputs, monitorArrangementRects, ndiSourceName, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
+import { applyFeedPreset, drawsMedia, feedPresetOf, isNetwork, migrateOutputs, monitorArrangementRects, ndiSourceName, networkLabel, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
 
 describe("outputs", () => {
   it("brings the old Audience/Stage displays and NDI switch into the list", () => {
@@ -26,6 +26,17 @@ describe("outputs", () => {
     expect(o.name).toBe("Output");
     const n = normalizeOutput({ id: "y", dest: "ndi", ndiName: "a\nb", width: 0, height: 0 } as never);
     expect([n.width, n.height, n.ndiName, n.behind]).toEqual([1920, 1080, "a b", "black"]);
+  });
+
+  it("keeps OMT outputs as network outputs", () => {
+    const o = normalizeOutput({ id: "z", dest: "omt", name: " ", width: 0, height: 0, behind: "transparent" } as never);
+    expect([o.dest, o.name, o.width, o.height, o.behind, o.ndiName]).toEqual(["omt", "OMT", 1920, 1080, "transparent", "Sanctuary Deck"]);
+    expect(o.monitor).toBeUndefined();
+    expect([isNetwork(o), networkLabel(o)]).toEqual([true, "OMT"]);
+    expect([isNetwork(newOutput("ndi-lyrics", "n")), networkLabel(newOutput("ndi-lyrics", "n"))]).toEqual([true, "NDI"]);
+    expect(isNetwork(newOutput("audience", "a"))).toBe(false);
+    // An unknown transport is a display.
+    expect(normalizeOutput({ id: "q", dest: "srt" } as never).dest).toBe("display");
   });
 
   it("sizes display outputs to the display unless set", () => {
