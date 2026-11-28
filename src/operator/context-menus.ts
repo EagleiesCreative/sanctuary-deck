@@ -11,6 +11,7 @@ import { deleteFolder, deleteFolderAndSongs, moveFolder, moveToFolder, newFolder
 import { ed, MAIN, objLook, selectBox } from "./editor/editor";
 import { deleteSong, editSelected, selectSlide } from "./editor/split";
 import { addPassage, addShownPassage, hasPassage, passageText } from "./scripture";
+import { exportBundle } from "./bundle";
 import { push } from "./frame";
 import { applySlideMedia, goLive } from "./navigation";
 import { addFromLibrary, addSection, moveItem, removeItem } from "./playlist";
@@ -164,6 +165,8 @@ function songMenu(id: string): MenuItem[] {
     "sep",
     ...filing,
     "sep",
+    { label: "Export as Sanctuary Bundle…", run: () => void exportBundle({ kind: "songs", ids: [id] }) },
+    "sep",
     { label: "Delete…", danger: true, run: () => void deleteSong(song) },
   ];
 }
@@ -175,6 +178,8 @@ function folderMenu(name: string): MenuItem[] {
     { label: "New Folder Inside", run: () => void newFolder(name) },
     { label: "New Folder Beside It", run: () => void newFolder(folderParent(name)) },
     ...(folderParent(name) ? [{ label: "Move to the Top", run: () => moveFolder(name, "") }] : []),
+    "sep",
+    { label: "Export Folder as Sanctuary Bundle…", run: () => void exportBundle({ kind: "folder", folder: name }) },
     "sep",
     { label: "Delete Folder (keeps its songs)", danger: true, run: () => deleteFolder(name) },
     { label: "Delete Folder and Its Songs…", danger: true, run: () => void deleteFolderAndSongs(name) },

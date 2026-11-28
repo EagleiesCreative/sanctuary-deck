@@ -40,6 +40,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 ureq = "2"
 sha2 = "0.10"
 futures-util = { version = "0.3", default-features = false }
+# Sanctuary Bundles (.snct) are zips; this is their checksum.
+crc32fast = "1"
 
 # Speech to text on this computer (whisper.cpp); the Mac's graphics chip (Metal) does the work there.
 [target.'cfg(target_os = "macos")'.dependencies]

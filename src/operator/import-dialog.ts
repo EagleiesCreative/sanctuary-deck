@@ -1,3 +1,5 @@
+import { BUNDLE_EXT } from "../shared/bundle";
+import { importBundle } from "./bundle";
 import { dropTitleLine, parseLyrics, reflowLyrics, uid, titleFromText } from "../shared/store";
 import { type Slide, type Song, LYRICS_BG } from "../shared/types";
 import { readImage, readText } from "@tauri-apps/plugin-clipboard-manager";
@@ -311,7 +313,8 @@ export async function importPaths(paths: string[]): Promise<void> {
   const maybeFolders: string[] = [];
   for (const path of paths) {
     const ext = extOf(path);
-    if (PPTX_EXT.includes(ext)) await importPptxFile(path);
+    if (ext === BUNDLE_EXT) await importBundle(path);
+    else if (PPTX_EXT.includes(ext)) await importPptxFile(path);
     else if (TEXT_EXT.includes(ext)) texts.push(path);
     else if (IMAGE_EXT.includes(ext) || VIDEO_EXT.includes(ext) || AUDIO_EXT.includes(ext)) media.push(path);
     else maybeFolders.push(path);

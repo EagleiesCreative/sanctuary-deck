@@ -5,6 +5,7 @@ import { noBrowserMenu } from "./shared/render";
 
 noBrowserMenu();
 import { loadLibrary } from "./shared/store";
+import { initBundles } from "./operator/bundle";
 import { type Theme } from "./shared/types";
 import { invoke } from "@tauri-apps/api/core";
 import { $, esc, initDom, toast } from "./operator/dom";
@@ -88,6 +89,8 @@ async function boot(): Promise<void> {
   push(false);
   // The shared library folder (if any) may bring newer songs and services from other computers.
   await initSync();
+  // Bundles double-clicked to start the app, or while it runs.
+  initBundles();
   void checkMedia();
   void refreshOutputs();
   void renderBibleSelect();

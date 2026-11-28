@@ -45,6 +45,20 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["snct"],
+        "name": "Sanctuary Bundle",
+        "description": "Sanctuary Deck Bundle",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-sanctuary-bundle",
+        "exportedType": {
+          "identifier": "com.eagleies.stagecast.bundle",
+          "conformsTo": ["public.zip-archive", "public.data"]
+        }
+      }
     ]
   }
 }

@@ -4842,6 +4842,7 @@ name = "stagecast"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "crc32fast",
  "fontdb",
  "futures-util",
  "image",

@@ -443,7 +443,11 @@ fn transcribe_loop(
             return;
         }
     };
-    let threads = worker_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4));
+    let threads = worker_threads(
+        std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4),
+    );
     let mut step = STEP_S;
     let mut next = Instant::now() + Duration::from_secs_f32(step);
     while !stop.load(Ordering::Relaxed) {
@@ -565,12 +569,18 @@ mod tests {
         let mut quiet = vec![0.0f32; RATE * 10];
         for (i, s) in quiet.iter_mut().enumerate() {
             let hiss = 0.0015 * ((i as f32) * 1.7).sin();
-            let talk = if (RATE..RATE * 5).contains(&i) { 0.03 * ((i as f32) * 0.05).sin() } else { 0.0 };
+            let talk = if (RATE..RATE * 5).contains(&i) {
+                0.03 * ((i as f32) * 0.05).sin()
+            } else {
+                0.0
+            };
             *s = hiss + talk;
         }
         assert!(has_speech(&quiet));
         // Steady hum alone, however loud, isn't speech.
-        let hum: Vec<f32> = (0..RATE * 10).map(|i| 0.1 * ((i as f32) * 0.02).sin()).collect();
+        let hum: Vec<f32> = (0..RATE * 10)
+            .map(|i| 0.1 * ((i as f32) * 0.02).sin())
+            .collect();
         assert!(!has_speech(&hum));
     }
 

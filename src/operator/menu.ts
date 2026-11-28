@@ -12,6 +12,7 @@ import { importMedia, openInputs } from "./media";
 import { toggleListening } from "./listen";
 import { pickAndImport, importClipboard, importFolder, importPaths } from "./import-dialog";
 import { importBibleFile } from "./scripture";
+import { pickBundle } from "./bundle";
 import { ui, openKeys, lib, persist } from "./state";
 import { next, prev, toggleBlackout, toggleClear, clearAll } from "./navigation";
 import { menuUndo } from "./editor/undo";
@@ -46,6 +47,7 @@ const MENU: Record<string, () => void> = {
   import_folder: () => void importFolder(),
   import_clipboard: () => void importClipboard(),
   import_bible: () => void importBibleFile(),
+  import_bundle: () => void pickBundle(),
   close_outputs: () => void closeOutputs(),
   edit_song: () => editSelected("edit"),
   remove_item: () => {

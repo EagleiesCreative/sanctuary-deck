@@ -4,6 +4,7 @@
 // one to show; `lib.playlist` is always that service's `items` array, so everything that edits the
 // playlist edits the service. Switching services never changes what's on screen: the live item
 // remembers its own service (live.serviceId).
+import { exportBundle } from "./bundle";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { uid } from "../shared/store";
 import type { Service } from "../shared/types";
@@ -156,6 +157,7 @@ function openMenu(anchor: HTMLElement = $("svc-pick")): void {
     `<div class="mp-sep"></div>
     <button data-act="svc-new">New playlist…</button>
     <button data-act="svc-rename">Rename or change date…</button>
+    <button data-act="svc-export">Export as Sanctuary Bundle…</button>
     <button data-act="svc-delete"${lib.services.length < 2 ? " disabled" : ""}>Delete this playlist…</button>`;
   const r = anchor.getBoundingClientRect();
   menu.style.left = `${Math.round(r.left)}px`;
@@ -238,7 +240,10 @@ export function initServices(): void {
     if (b.dataset.act === "svc") switchService(b.dataset.id ?? "");
     else if (b.dataset.act === "svc-new") openDialog();
     else if (b.dataset.act === "svc-rename") openDialog(activeService());
-    else if (b.dataset.act === "svc-delete") void deleteActive();
+    else if (b.dataset.act === "svc-export") {
+      const svc = activeService();
+      if (svc) void exportBundle({ kind: "playlist", serviceId: svc.id });
+    } else if (b.dataset.act === "svc-delete") void deleteActive();
   });
   document.addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest("#svc-menu, #svc-pick, [data-act='svc-more']")) closeMenu();

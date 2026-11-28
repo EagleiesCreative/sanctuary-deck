@@ -1,10 +1,12 @@
 mod audio;
+mod bundle;
 mod feeds;
 mod frames;
 mod listen;
 mod models;
 mod ndi;
 mod omt;
+mod opened;
 mod remote;
 mod senders;
 mod shared;
@@ -850,6 +852,59 @@ async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     }
 }
 
+/// Writes a Sanctuary Bundle (.snct) to `dest`; returns the files that couldn't be read.
+#[tauri::command]
+async fn bundle_export(
+    dest: String,
+    manifest: String,
+    files: Vec<(String, String)>,
+) -> Result<Vec<String>, String> {
+    blocking(move || bundle::write(std::path::Path::new(&dest), &manifest, &files)).await
+}
+
+/// Opens a Sanctuary Bundle: its media goes into the team media folder's "Imported" (or the app's
+/// media folder), in a folder of its own.
+#[tauri::command]
+async fn bundle_import(
+    app: AppHandle,
+    path: String,
+    team_dir: Option<String>,
+) -> Result<bundle::Opened, String> {
+    let base = match team_dir.map(PathBuf::from).filter(|d| d.is_dir()) {
+        Some(d) => d.join("Imported"),
+        None => data_dir(&app)?.join("media"),
+    };
+    let stem = std::path::Path::new(&path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
+        .take(60)
+        .collect();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dir = base
+        .join("Bundles")
+        .join(format!("{} {stamp}", stem.trim()));
+    blocking(move || bundle::open(std::path::Path::new(&path), &dir)).await
+}
+
+/// Bundles opened by double-click that the operator window hasn't imported yet.
+#[tauri::command]
+fn take_opened_files() -> Vec<String> {
+    opened::take()
+}
+
 /// Where the operator window sends network-output pictures (see frames.rs).
 #[tauri::command]
 async fn frame_socket() -> Result<String, String> {
@@ -1127,6 +1182,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&item("import_text", "Text File…", None)?)
         .item(&item("import_folder", "Folder of Text Files…", None)?)
         .item(&item("import_bible", "Bible Translation…", None)?)
+        .item(&item("import_bundle", "Sanctuary Bundle…", None)?)
         .separator()
         .item(&item(
             "import_clipboard",
@@ -1246,6 +1302,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Double-clicking a bundle while Sanctuary Deck runs (Windows, Linux): the running copy imports it.
+    let files = opened::from_args(std::env::args());
+    if opened::hand_to_running(&files) {
+        return;
+    }
+    opened::queue_at_launch(files);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -1253,6 +1315,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             feeds::init(handle);
+            if !cfg!(target_os = "macos") {
+                opened::listen(handle.clone());
+            }
             // Audio engine events go to every window (the operator plays the next track; Preferences shows the device).
             let events = handle.clone();
             audio::init(move |e| match e {
@@ -1290,6 +1355,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             frame_socket,
+            bundle_export,
+            bundle_import,
+            take_opened_files,
             stream_frame,
             stream_start,
             stream_stop,
@@ -1351,8 +1419,20 @@ pub fn run() {
             audio_test_tone,
             audio_status
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sanctuary Deck");
+        .build(tauri::generate_context!())
+        .expect("error while running Sanctuary Deck")
+        .run(|_app, _event| {
+            // macOS: a double-clicked bundle (also the one that started the app).
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths = urls
+                    .iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                opened::add(_app, paths);
+            }
+        });
 }
 
 #[cfg(test)]
