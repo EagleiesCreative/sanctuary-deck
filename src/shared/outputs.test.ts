@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFeedPreset, drawsMedia, feedPresetOf, isNetwork, migrateOutputs, monitorArrangementRects, ndiSourceName, networkLabel, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
+import { applyFeedPreset, drawsMedia, feedPresetOf, frameRateOf, isNetwork, migrateOutputs, monitorArrangementRects, ndiSourceName, networkLabel, newOutput, normalizeOutput, outputSize, showsVideo } from "./outputs";
 
 describe("outputs", () => {
   it("brings the old Audience/Stage displays and NDI switch into the list", () => {
@@ -108,5 +108,15 @@ describe("video input layer", () => {
   it("keeps older settings' inputs with Media", () => {
     expect(normalizeOutput({ id: "a", layers: { media: false } as never }).layers.input).toBe(false);
     expect(normalizeOutput({ id: "b", layers: { media: true } as never }).layers.input).toBe(true);
+  });
+
+  it("keeps a network output's chosen frame rate, 29.97 by default", () => {
+    const ndi = (fps?: string) => normalizeOutput({ id: "n", dest: "ndi", fps });
+    expect(frameRateOf(ndi())).toMatchObject({ id: "29.97", n: 30000, d: 1001 });
+    expect(ndi("25").fps).toBe("25");
+    expect(frameRateOf(ndi("59.94"))).toMatchObject({ n: 60000, d: 1001 });
+    expect(ndi("29.97").fps).toBeUndefined();
+    expect(ndi("31").fps).toBeUndefined();
+    expect(normalizeOutput({ id: "d", fps: "25" }).fps).toBeUndefined();
   });
 });

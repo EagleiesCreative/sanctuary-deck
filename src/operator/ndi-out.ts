@@ -1,9 +1,10 @@
 import { drawLook, easeInOut, lookAt, type TransitionKind } from "../shared/transitions";
 import { drawBackground, drawCover, drawLowerThirdOver, drawOverlays, drawText, lowerThirdFonts, lyricsFonts, objectImages } from "../shared/canvas-render";
 import { followClock, savedKeyColor } from "../shared/render";
-import { drawsMedia, showsVideo, type OutputConfig } from "../shared/outputs";
+import { drawsMedia, frameRateOf, showsVideo, type OutputConfig } from "../shared/outputs";
 import { type Frame, type MediaClock } from "../shared/types";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { sendPicture } from "./frame-channel";
 import { toast } from "./dom";
 import { drawColor, openLive, webFeedImage, type Live } from "../shared/live";
 import { lib } from "./state";
@@ -12,11 +13,9 @@ import { lib } from "./state";
 
 // Each NDI or OMT output in the outputs list (Preferences ▸ Displays) is drawn here on its own
 // canvas at its own size, with only its chosen layers, and handed to its sender in the backend
-// (which repeats the last picture at 30 fps); the output's `dest` picks the transport. A picture is sent when what the output shows changes; while
+// (which repeats the last picture at the output's frame rate); the output's `dest` picks the transport. A picture is sent when what the output shows changes; while
 // it shows a playing video, every frame is sent, about 30 a second.
 
-/** Pictures per second while a video plays or a transition runs. */
-const LIVE_FPS = 30;
 
 interface Sender {
   cfg: OutputConfig;
@@ -35,6 +34,8 @@ interface Sender {
 const senders = new Map<string, Sender>();
 let frame: Frame | null = null;
 let ticker = 0;
+/** The ticker's interval in ms, 0 while stopped. */
+let tickMs = 0;
 let lastWarning = 0;
 
 function canvas2d(w: number, h: number): CanvasRenderingContext2D {
@@ -225,14 +226,9 @@ async function send(s: Sender, ctx: CanvasRenderingContext2D): Promise<void> {
     s.key = "";
     return;
   }
-  // The live stream's picture goes to the stream engine; every other one to its NDI sender.
-  if (s.cfg.id === STREAM_ID) {
-    await invoke("stream_frame", new Uint8Array(img.data.buffer), { headers: { "x-width": String(w), "x-height": String(h) } });
-    return;
-  }
-  await invoke("ndi_frame", new Uint8Array(img.data.buffer), {
-    headers: { "x-source": s.cfg.id, "x-transport": s.cfg.dest, "x-width": String(w), "x-height": String(h) },
-  });
+  // The live stream's picture goes to the stream engine; every other one to its NDI or OMT sender.
+  const transport = s.cfg.id === STREAM_ID ? "stream" : s.cfg.dest === "omt" ? "omt" : "ndi";
+  await sendPicture({ source: s.cfg.id, transport, w, h }, new Uint8Array(img.data.buffer));
 }
 
 /** Brings one output up to date: redraws, blends a running transition, and sends. */
@@ -311,12 +307,13 @@ function stepAll(changed: boolean): void {
   for (const s of senders.values()) {
     if (changed || s.trans || (frame && showsVideo(s.cfg, frame))) void step(s);
   }
-  // Keep ticking while something moves; stop when everything is still.
-  const moving = [...senders.values()].some((s) => s.trans || (frame && showsVideo(s.cfg, frame)));
-  if (moving && !ticker) ticker = window.setInterval(() => stepAll(false), 1000 / LIVE_FPS);
-  else if (!moving && ticker) {
-    window.clearInterval(ticker);
-    ticker = 0;
+  // Keep ticking while something moves, at the fastest moving output's frame rate; stop when everything is still.
+  const moving = [...senders.values()].filter((s) => s.trans || (frame && showsVideo(s.cfg, frame)));
+  const ms = moving.length ? Math.min(...moving.map(({ cfg }) => (1000 * frameRateOf(cfg).d) / frameRateOf(cfg).n)) : 0;
+  if (ms !== tickMs) {
+    if (ticker) window.clearInterval(ticker);
+    ticker = ms ? window.setInterval(() => stepAll(false), ms) : 0;
+    tickMs = ms;
   }
 }
 
@@ -373,6 +370,7 @@ function syncSenders(): void {
     pruneCameras();
     if (ticker) window.clearInterval(ticker);
     ticker = 0;
+    tickMs = 0;
     return;
   }
   // The new senders need a first picture; the key colour may have changed too.

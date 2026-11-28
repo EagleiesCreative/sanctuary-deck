@@ -4,7 +4,7 @@
 //! Nothing NDI is linked at build time or shipped with Stagecast. The runtime that NDI Tools
 //! installs (`libndi`) is loaded when NDI is switched on; without it, `status()` says so and the
 //! rest of Stagecast is unaffected. Each source has its own thread that re-sends the latest
-//! frame using NDI's video clock, so receivers see a steady 30 fps while the operator window
+//! frame using NDI's video clock, so receivers see a steady stream at the output's frame rate while the operator window
 //! only sends a frame when something changes.
 
 use std::ffi::{CString, OsString, c_char, c_void};
@@ -13,11 +13,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use libloading::Library;
 
-use crate::senders::{Feed, Frame, Senders, Status, lock};
+use crate::senders::{Feed, Frame, Senders, Spec, Status, lock};
 
 /// How often (in frames) the receiver count is refreshed.
 const COUNT_EVERY: u32 = 30;
 pub const FOURCC_RGBA: u32 = u32::from_le_bytes(*b"RGBA");
+/// The same rows with alpha ignored: NDI then sends plain video (UYVY), lighter to encode and
+/// for receivers such as vMix to decode than video with a key (UYVA).
+pub const FOURCC_RGBX: u32 = u32::from_le_bytes(*b"RGBX");
+
+/// Whether every pixel is fully opaque, so the picture can go out without its alpha.
+pub fn is_opaque(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+}
 
 #[cfg(target_os = "macos")]
 const LIB_FILE: &str = "libndi.dylib";
@@ -231,14 +239,25 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     }
     let blank = Arc::new(Frame::blank());
     let mut n: u32 = 0;
+    // Whether the picture being sent has see-through parts, worked out once per new picture.
+    let mut last: Option<Arc<Frame>> = None;
+    let mut fourcc = FOURCC_RGBA;
     while !feed.stopped() {
         let f = feed.current().unwrap_or_else(|| blank.clone());
+        if !last.as_ref().is_some_and(|l| Arc::ptr_eq(l, &f)) {
+            fourcc = if is_opaque(&f.rgba) {
+                FOURCC_RGBX
+            } else {
+                FOURCC_RGBA
+            };
+            last = Some(f.clone());
+        }
         let video = VideoFrameV2 {
             xres: f.w as i32,
             yres: f.h as i32,
-            fourcc: FOURCC_RGBA,
-            frame_rate_n: 30,
-            frame_rate_d: 1,
+            fourcc,
+            frame_rate_n: feed.rate.n,
+            frame_rate_d: feed.rate.d,
             picture_aspect_ratio: 0.0,
             frame_format_type: FRAME_FORMAT_PROGRESSIVE,
             timecode: TIMECODE_SYNTHESIZE,
@@ -248,7 +267,7 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
             timestamp: 0,
         };
         // SAFETY: `inst` is a live sender; `f` keeps the pixel buffer alive and unchanged until
-        // the synchronous call returns. With clock_video the call blocks to pace 30 fps.
+        // the synchronous call returns. With clock_video the call blocks to pace the output's frame rate.
         unsafe { (api.send_video_v2)(inst, &video) };
         if n.is_multiple_of(COUNT_EVERY) {
             // SAFETY: `inst` is a live sender; a zero timeout returns immediately.
@@ -261,7 +280,7 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
 }
 
 /// Makes the running NDI senders match `want` (output id, source name).
-pub fn set_sources(want: Vec<(String, String)>) -> Result<(), String> {
+pub fn set_sources(want: Vec<Spec>) -> Result<(), String> {
     if want.is_empty() {
         stop();
         return Ok(());
@@ -429,6 +448,13 @@ mod tests {
     #[test]
     fn fourcc_is_rgba() {
         assert_eq!(FOURCC_RGBA, 0x4142_4752);
+        assert_eq!(FOURCC_RGBX, 0x5842_4752);
+    }
+
+    #[test]
+    fn opaque_pictures_drop_their_alpha() {
+        assert!(is_opaque(&[1, 2, 3, 255, 4, 5, 6, 255]));
+        assert!(!is_opaque(&[1, 2, 3, 255, 4, 5, 6, 254]));
     }
 
     #[test]

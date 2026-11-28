@@ -10,11 +10,11 @@
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use libloading::Library;
 
-use crate::senders::{Feed, Frame, Senders, Status};
+use crate::senders::{Feed, Frame, Senders, Spec, Status};
 
 #[cfg(target_os = "macos")]
 const LIBS: [&str; 2] = ["libvmx.dylib", "libomt.dylib"];
@@ -29,7 +29,6 @@ const DEV_DIR: &str = "omt/macos";
 #[cfg(not(target_os = "macos"))]
 const DEV_DIR: &str = "omt/windows";
 
-const FPS: i32 = 30;
 /// How often (in frames) the receiver count is refreshed.
 const COUNT_EVERY: u32 = 30;
 
@@ -201,7 +200,7 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     let mut bgra = Vec::new();
     let mut alpha = false;
     let start = Instant::now();
-    let tick = Duration::from_secs(1) / FPS as u32;
+    let tick = feed.rate.period();
     let mut n: u32 = 0;
     while !feed.stopped() {
         let f = feed.current().unwrap_or_else(|| blank.clone());
@@ -217,8 +216,8 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
             height: f.h as c_int,
             stride: f.w as c_int * 4,
             flags: if alpha { FLAG_ALPHA } else { 0 },
-            frame_rate_n: FPS,
-            frame_rate_d: 1,
+            frame_rate_n: feed.rate.n,
+            frame_rate_d: feed.rate.d,
             aspect_ratio: f.w as f32 / f.h as f32,
             color_space: 0,
             sample_rate: 0,
@@ -257,7 +256,7 @@ fn receivers(connections: c_int) -> i32 {
 }
 
 /// Makes the running OMT senders match `want` (output id, source name).
-pub fn set_sources(want: Vec<(String, String)>) -> Result<(), String> {
+pub fn set_sources(want: Vec<Spec>) -> Result<(), String> {
     if want.is_empty() {
         stop();
         return Ok(());
@@ -334,7 +333,12 @@ mod tests {
         // Opaque red: arrives as BGRA (0, 0, 255, 255).
         let rgba: Vec<u8> = [255, 0, 0, 255].repeat((w * h) as usize);
         let name = format!("Sanctuary Test {}", std::process::id());
-        set_sources(vec![("t".into(), name.clone())]).unwrap();
+        set_sources(vec![Spec {
+            id: "t".into(),
+            name: name.clone(),
+            rate: Default::default(),
+        }])
+        .unwrap();
         set_frame("t", w, h, rgba).unwrap();
         // SAFETY: test-only calls into libomt.h functions with matching signatures; every
         // pointer passed lives across its call.
@@ -357,7 +361,7 @@ mod tests {
             let addr = CString::new(format!("{host} ({name})")).unwrap();
             let r = recv_create(addr.as_ptr(), FRAME_VIDEO, 2 /* BGRA */, 0);
             assert!(!r.is_null());
-            let deadline = Instant::now() + Duration::from_secs(15);
+            let deadline = Instant::now() + std::time::Duration::from_secs(15);
             let mut got = None;
             while Instant::now() < deadline {
                 let f = recv(r, FRAME_VIDEO, 500);

@@ -9,6 +9,9 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { icon } from "./shared/icons";
 import { savedKeyColor, savedStageLayout, STAGE_LAYOUT_STORAGE } from "./shared/render";
 import {
+  DEFAULT_FPS,
+  FRAME_RATES,
+  frameRateOf,
   isNetwork,
   loadOutputDiag,
   loadOutputs,
@@ -497,7 +500,7 @@ function ndiLine(o: OutputConfig): string {
   }
   const video =
     o.view === "show" && (o.layers.media || o.layers.background)
-      ? " Streaming live video (~30 fps); 1280 × 720 uses less CPU."
+      ? ` Streaming live video at ${frameRateOf(o).id} fps; 1280 × 720 uses less CPU.`
       : "";
   return `<p class="cfg-note${cls}" id="cfg-ndi">${esc(text + video)}</p>`;
 }
@@ -535,6 +538,12 @@ function hardwareTab(o: OutputConfig): string {
     ? `<div class="cfg-meta-row">
         <span class="cfg-meta-k">Source:</span>
         <input class="cfg-meta-in" data-f="ndiName" value="${esc(o.ndiName ?? "")}" spellcheck="false" aria-label="${networkLabel(o)} source name" />
+      </div>
+      <div class="cfg-meta-row">
+        <span class="cfg-meta-k">Frame Rate:</span>
+        <select class="cfg-meta-in cfg-fps" data-f="fps" aria-label="Frame rate" title="Match the receiver's frame rate (in vMix: Settings ▸ General)">
+          ${FRAME_RATES.map((r) => `<option value="${r.id}"${r.id === frameRateOf(o).id ? " selected" : ""}>${esc(r.name)}</option>`).join("")}
+        </select>
       </div>`
     : `<div class="cfg-meta-row">
         <span class="cfg-meta-k">Name:</span>
@@ -802,6 +811,8 @@ function onChange(e: Event): void {
       if (e.type === "change") render();
       else renderSide();
       return;
+    case "fps":
+      return update(id, (o) => void (o.fps = value === DEFAULT_FPS ? undefined : value));
     case "ndiName":
       if (e.type === "change") update(id, (o) => void (o.ndiName = ndiSourceName(value)));
       return;

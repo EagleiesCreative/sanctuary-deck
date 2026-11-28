@@ -1,5 +1,6 @@
 mod audio;
 mod feeds;
+mod frames;
 mod listen;
 mod models;
 mod ndi;
@@ -799,17 +800,11 @@ async fn ndi_status() -> Result<senders::Status, String> {
     blocking(|| Ok(ndi::status())).await
 }
 
-#[derive(serde::Deserialize)]
-struct NdiSourceSpec {
-    id: String,
-    name: String,
-}
-
 /// Runs exactly these NDI senders (one per NDI output that is on); an empty list stops NDI.
 #[tauri::command]
-async fn ndi_set_sources(sources: Vec<NdiSourceSpec>) -> Result<senders::Status, String> {
+async fn ndi_set_sources(sources: Vec<senders::Spec>) -> Result<senders::Status, String> {
     blocking(move || {
-        ndi::set_sources(sources.into_iter().map(|s| (s.id, s.name)).collect())?;
+        ndi::set_sources(sources)?;
         Ok(ndi::status())
     })
     .await
@@ -855,6 +850,12 @@ async fn ndi_frame(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     }
 }
 
+/// Where the operator window sends network-output pictures (see frames.rs).
+#[tauri::command]
+async fn frame_socket() -> Result<String, String> {
+    frames::url().await
+}
+
 /// OMT outputs on or off, whether the OMT libraries loaded, and how many receivers are connected.
 #[tauri::command]
 async fn omt_status() -> Result<senders::Status, String> {
@@ -863,9 +864,9 @@ async fn omt_status() -> Result<senders::Status, String> {
 
 /// Runs exactly these OMT senders (one per OMT output that is on); an empty list stops OMT.
 #[tauri::command]
-async fn omt_set_sources(sources: Vec<NdiSourceSpec>) -> Result<senders::Status, String> {
+async fn omt_set_sources(sources: Vec<senders::Spec>) -> Result<senders::Status, String> {
     blocking(move || {
-        omt::set_sources(sources.into_iter().map(|s| (s.id, s.name)).collect())?;
+        omt::set_sources(sources)?;
         Ok(omt::status())
     })
     .await
@@ -1288,6 +1289,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            frame_socket,
             stream_frame,
             stream_start,
             stream_stop,

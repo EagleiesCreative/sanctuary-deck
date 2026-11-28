@@ -1136,6 +1136,12 @@
   height: 23px;
   background: var(--cfg-inset-bg);
 }
+.cfg-fields select.cfg-fps {
+  height: 23px;
+  width: auto;
+  justify-self: start;
+  background: var(--cfg-inset-bg);
+}
 .cfg-size-inputs {
   display: flex;
   align-items: flex-start;

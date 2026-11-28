@@ -5,7 +5,7 @@
 // toolbar has a small on/off toggle per output; everything else about an output is set in Preferences.
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { isNetwork, loadOutputs, networkLabel, OUTPUTS_EVENT, OUTPUTS_STORAGE, prettyDisplay, saveOutputs, type NetworkDest, type OutputConfig } from "../shared/outputs";
+import { frameRateOf, isNetwork, loadOutputs, networkLabel, OUTPUTS_EVENT, OUTPUTS_STORAGE, prettyDisplay, saveOutputs, type NetworkDest, type OutputConfig } from "../shared/outputs";
 import type { MonitorInfo } from "../shared/types";
 import { $, esc, toast } from "./dom";
 import { ui } from "./state";
@@ -115,10 +115,15 @@ async function syncOnce(): Promise<void> {
   // ---- NDI and OMT outputs: each transport runs one sender per output that is on.
   for (const dest of ["ndi", "omt"] as const) {
     const on = list.filter((o) => o.on && o.dest === dest);
-    const key = JSON.stringify(on.map((o) => [o.id, o.ndiName]));
+    const key = JSON.stringify(on.map((o) => [o.id, o.ndiName, o.fps]));
     if (key === netKeys[dest]) continue;
     try {
-      await invoke(`${dest}_set_sources`, { sources: on.map((o) => ({ id: o.id, name: o.ndiName ?? o.name })) });
+      await invoke(`${dest}_set_sources`, {
+        sources: on.map((o) => {
+          const r = frameRateOf(o);
+          return { id: o.id, name: o.ndiName ?? o.name, rate: { n: r.n, d: r.d } };
+        }),
+      });
       netKeys[dest] = key;
     } catch (err) {
       for (const o of on) o.on = false;

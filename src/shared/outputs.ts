@@ -39,6 +39,8 @@ export interface OutputConfig {
   windowed?: boolean;
   /** NDI and OMT outputs: the source name receivers see. */
   ndiName?: string;
+  /** NDI and OMT outputs: frames per second, one of FRAME_RATES' ids (29.97 when left out). */
+  fps?: string;
   /** "show" draws the chosen layers; "stage" is the band's confidence screen (current/next slide, clock, timer). */
   view: "show" | "stage";
   /** Picture size in pixels; 0×0 = the display's own size (NDI always has a size). */
@@ -56,6 +58,24 @@ export interface OutputConfig {
 
 /** Network video transports: NDI, or OMT (Open Media Transport, the open-source alternative). */
 export type NetworkDest = "ndi" | "omt";
+
+/** Frame rates a network output can send at; match the receiver's (vMix: Settings ▸ General). */
+export const FRAME_RATES: { id: string; name: string; n: number; d: number }[] = [
+  { id: "23.976", name: "23.976 fps", n: 24000, d: 1001 },
+  { id: "24", name: "24 fps", n: 24, d: 1 },
+  { id: "25", name: "25 fps (PAL)", n: 25, d: 1 },
+  { id: "29.97", name: "29.97 fps (NTSC)", n: 30000, d: 1001 },
+  { id: "30", name: "30 fps", n: 30, d: 1 },
+  { id: "50", name: "50 fps", n: 50, d: 1 },
+  { id: "59.94", name: "59.94 fps", n: 60000, d: 1001 },
+  { id: "60", name: "60 fps", n: 60, d: 1 },
+];
+export const DEFAULT_FPS = "29.97";
+
+/** A network output's frame rate. */
+export function frameRateOf(o: Pick<OutputConfig, "fps">): { id: string; name: string; n: number; d: number } {
+  return FRAME_RATES.find((r) => r.id === o.fps) ?? FRAME_RATES.find((r) => r.id === DEFAULT_FPS)!;
+}
 
 /** True for outputs sent over the network (NDI or OMT) rather than shown on a display. */
 export const isNetwork = (o: Pick<OutputConfig, "dest">): o is OutputConfig & { dest: NetworkDest } => o.dest !== "display";
@@ -147,7 +167,10 @@ export function normalizeOutput(raw: Partial<OutputConfig> & { id: string }): Ou
           windowed: raw.windowed === true,
           ...(placeholder ? { placeholder: true } : {}),
         }
-      : { ndiName: ndiSourceName(raw.ndiName ?? raw.name ?? "Sanctuary Deck") }),
+      : {
+          ndiName: ndiSourceName(raw.ndiName ?? raw.name ?? "Sanctuary Deck"),
+          ...(raw.fps && raw.fps !== DEFAULT_FPS && FRAME_RATES.some((r) => r.id === raw.fps) ? { fps: raw.fps } : {}),
+        }),
     view: raw.view === "stage" ? "stage" : "show",
     width,
     height,
