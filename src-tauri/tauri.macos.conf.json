@@ -1,6 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
+    "resources": {
+      "icons/snct.icns": "snct.icns"
+    },
     "macOS": {
       "frameworks": ["omt/macos/libomt.dylib", "omt/macos/libvmx.dylib"]
     }

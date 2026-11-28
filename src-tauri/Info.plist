@@ -8,5 +8,47 @@
   <!-- Shown when the app first listens to an audio input (the stream's sound, input meters, Spoken Scripture). -->
   <key>NSMicrophoneUsageDescription</key>
   <string>Sends the sound desk's feed or a microphone with the live stream, shows input levels, and listens for Bible references during the sermon (on this computer only; nothing is recorded).</string>
+  <!--
+    Sanctuary Bundles (.snct). tauri.conf.json's fileAssociations makes these too; they are
+    repeated here only to give the files their own icon (snct.icns, copied in by
+    tauri.macos.conf.json). Keep the two in step.
+  -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Sanctuary Bundle</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>snct</string></array>
+      <key>LSItemContentTypes</key>
+      <array><string>com.eagleies.sanctuary.bundle</string></array>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>snct.icns</string>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.eagleies.sanctuary.bundle</string>
+      <key>UTTypeDescription</key>
+      <string>Sanctuary Deck Bundle</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeIconFile</key>
+      <string>snct.icns</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>snct</string></array>
+        <key>public.mime-type</key>
+        <string>application/x-sanctuary-bundle</string>
+      </dict>
+    </dict>
+  </array>
 </dict>
 </plist>

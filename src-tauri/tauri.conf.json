@@ -55,8 +55,8 @@
         "rank": "Owner",
         "mimeType": "application/x-sanctuary-bundle",
         "exportedType": {
-          "identifier": "com.eagleies.stagecast.bundle",
-          "conformsTo": ["public.zip-archive", "public.data"]
+          "identifier": "com.eagleies.sanctuary.bundle",
+          "conformsTo": ["public.data"]
         }
       }
     ]
