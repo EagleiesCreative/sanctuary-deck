@@ -17,6 +17,11 @@ on:
 permissions:
   contents: write # only used to attach the installer to a release for version tags
 
+# Build whisper.cpp (speech to text) for any processor with AVX2, not just the build machine's:
+# left on "native" it can use instructions a church PC doesn't have.
+env:
+  GGML_NATIVE: "OFF"
+
 concurrency:
   group: windows-installer-${{ github.ref }}
   cancel-in-progress: true
@@ -41,6 +46,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          # whisper.cpp doesn't rebuild when GGML_* changes, so a new key starts a fresh cache.
+          prefix-key: v1-ggml-portable
 
       - name: Install packages
         run: npm ci
@@ -69,6 +76,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
+          # whisper.cpp doesn't rebuild when GGML_* changes, so a new key starts a fresh cache.
+          prefix-key: v1-ggml-portable
 
       - name: Install packages
         run: npm ci

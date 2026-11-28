@@ -285,7 +285,7 @@ export function initListen(): void {
     openSetup(e.payload);
   });
   void listen<{ behind: boolean }>("listen-status", (e) => {
-    note = e.payload.behind ? "This computer is falling behind; suggestions may come late" : "";
+    note = e.payload.behind ? "This computer is falling behind; suggestions may come late. The Fast speech model (Preferences ▸ Audio) keeps up better" : "";
     renderStrip();
   });
   void listen<{ id: string; done: number; total: number }>("model-progress", (e) => {

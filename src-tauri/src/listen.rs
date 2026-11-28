@@ -443,9 +443,7 @@ fn transcribe_loop(
             return;
         }
     };
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get().saturating_sub(2).clamp(1, 4))
-        .unwrap_or(2) as i32;
+    let threads = worker_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4));
     let mut step = STEP_S;
     let mut next = Instant::now() + Duration::from_secs_f32(step);
     while !stop.load(Ordering::Relaxed) {
@@ -470,6 +468,11 @@ fn transcribe_loop(
             p.set_language(Some(&lang));
             p.set_initial_prompt(&hint);
             p.set_n_threads(threads);
+            if !cfg!(target_os = "macos") {
+                // Without a graphics chip (Windows), encoding whisper's full 30-second frame for 10
+                // seconds of sound is most of the work; encode only what's there.
+                p.set_audio_ctx(audio_ctx(audio.len()));
+            }
             p.set_no_context(true);
             p.set_print_progress(false);
             p.set_print_realtime(false);
@@ -502,9 +505,39 @@ fn transcribe_loop(
     }
 }
 
+/// Threads for whisper. On the Mac the graphics chip does the heavy work, so a few are plenty; on
+/// Windows the processor does it all, so use most cores and leave one for the show.
+fn worker_threads(cores: usize) -> i32 {
+    let n = if cfg!(target_os = "macos") {
+        cores.saturating_sub(2).clamp(1, 4)
+    } else {
+        cores.saturating_sub(1).clamp(1, 8)
+    };
+    n as i32
+}
+
+/// Whisper's encoder frame for `samples` of 16 kHz sound: 50 frames a second (1500 = 30 s), with a
+/// little headroom so the last words aren't cut.
+fn audio_ctx(samples: usize) -> i32 {
+    let secs = samples as f32 / RATE as f32;
+    ((secs * 50.0).ceil() as i32 + 64).min(1500)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encodes_only_the_sound_there_is() {
+        assert_eq!(audio_ctx(10 * RATE), 564);
+        assert_eq!(audio_ctx(60 * RATE), 1500);
+    }
+
+    #[test]
+    fn leaves_a_core_free() {
+        assert!(worker_threads(1) >= 1);
+        assert!(worker_threads(64) <= 8);
+    }
 
     #[test]
     fn resamples_to_16k() {
