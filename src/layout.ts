@@ -10,7 +10,9 @@ import { bindTransitionPicker, noBrowserMenu, savedStageLayout, STAGE_LAYOUT_STO
 import {
   applyFeedPreset,
   feedPresetOf,
+  isNetwork,
   loadOutputs,
+  networkLabel,
   normalizeOutput,
   OUTPUT_LAYERS,
   OUTPUTS_EVENT,
@@ -38,7 +40,7 @@ let selected = "";
 
 const isStage = (o: OutputConfig): boolean => o.view === "stage";
 const kindText = (o: OutputConfig): string =>
-  o.dest === "ndi" ? `NDI · ${o.ndiName ?? o.name}` : o.placeholder ? "Placeholder" : o.windowed ? "Windowed" : "Display";
+  isNetwork(o) ? `${networkLabel(o)} · ${o.ndiName ?? o.name}` : o.placeholder ? "Placeholder" : o.windowed ? "Windowed" : "Display";
 
 function save(): void {
   saveOutputs(list);
@@ -99,11 +101,11 @@ function renderSide(): void {
 function audienceBody(o: OutputConfig): string {
   const preset = feedPresetOf(o);
   const layers = OUTPUT_LAYERS.map((l) => {
-    const na = o.dest === "ndi" && l.id === "countdown";
+    const na = isNetwork(o) && l.id === "countdown";
     return `<label class="cfg-layer${na ? " na" : ""}">
       <input type="checkbox" data-f="layer" data-l="${l.id}"${o.layers[l.id] && !na ? " checked" : ""}${na ? " disabled" : ""} />
       <span>${esc(l.name)}</span>
-      <small>${esc(na ? "Not drawn on NDI" : l.hint)}</small>
+      <small>${esc(na ? `Not drawn on ${networkLabel(o)}` : l.hint)}</small>
     </label>`;
   }).join("");
   const opt = (v: string, label: string): string => `<option value="${v}"${preset === v ? " selected" : ""}>${label}</option>`;

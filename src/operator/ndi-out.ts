@@ -8,11 +8,11 @@ import { toast } from "./dom";
 import { drawColor, openLive, webFeedImage, type Live } from "../shared/live";
 import { lib } from "./state";
 
-// ---------------------------------------------------------------- NDI outputs
+// ---------------------------------------------------------------- NDI and OMT outputs
 
-// Each NDI output in the outputs list (Preferences ▸ Displays) is drawn here on its own canvas at
-// its own size, with only its chosen layers, and handed to its NDI sender in the backend (which
-// repeats the last picture at 30 fps). A picture is sent when what the output shows changes; while
+// Each NDI or OMT output in the outputs list (Preferences ▸ Displays) is drawn here on its own
+// canvas at its own size, with only its chosen layers, and handed to its sender in the backend
+// (which repeats the last picture at 30 fps); the output's `dest` picks the transport. A picture is sent when what the output shows changes; while
 // it shows a playing video, every frame is sent, about 30 a second.
 
 /** Pictures per second while a video plays or a transition runs. */
@@ -231,7 +231,7 @@ async function send(s: Sender, ctx: CanvasRenderingContext2D): Promise<void> {
     return;
   }
   await invoke("ndi_frame", new Uint8Array(img.data.buffer), {
-    headers: { "x-source": s.cfg.id, "x-width": String(w), "x-height": String(h) },
+    headers: { "x-source": s.cfg.id, "x-transport": s.cfg.dest, "x-width": String(w), "x-height": String(h) },
   });
 }
 

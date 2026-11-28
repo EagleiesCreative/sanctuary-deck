@@ -1,6 +1,6 @@
 import { buildRemoteState } from "../shared/remote";
 import { createRenderer, savedStageLayout, savedTransition, savedTransitionKind, type Renderer } from "../shared/render";
-import { loadOutputs, OUTPUTS_EVENT, OUTPUTS_STORAGE } from "../shared/outputs";
+import { isNetwork, loadOutputs, networkLabel, OUTPUTS_EVENT, OUTPUTS_STORAGE } from "../shared/outputs";
 import { type Countdown, type Frame, type NamedTimer, DEFAULT_BG } from "../shared/types";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
@@ -47,7 +47,7 @@ function renderPreviewPicker(): void {
   sel.innerHTML =
     opt("audience", "All layers") +
     (outs.some((o) => o.view === "stage") ? "" : opt("stage", "Stage display")) +
-    (outs.length ? `<optgroup label="Outputs">${outs.map((o) => opt(o.id, o.dest === "ndi" ? `${o.name} (NDI)` : o.name)).join("")}</optgroup>` : "");
+    (outs.length ? `<optgroup label="Outputs">${outs.map((o) => opt(o.id, isNetwork(o) ? `${o.name} (${networkLabel(o)})` : o.name)).join("")}</optgroup>` : "");
   // The chosen output was deleted: back to Audience.
   if (sel.value !== pick) choosePreview(sel.value);
 }

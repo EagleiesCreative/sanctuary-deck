@@ -9,19 +9,12 @@
 
 use std::ffi::{CString, OsString, c_char, c_void};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use libloading::Library;
-use serde::Serialize;
 
-/// At most this many NDI outputs send at once (each is its own sender thread).
-pub const MAX_SOURCES: usize = 8;
-const MAX_W: u32 = 3840;
-const MAX_H: u32 = 2160;
-const BLANK_W: u32 = 1920;
-const BLANK_H: u32 = 1080;
+use crate::senders::{Feed, Frame, Senders, Status, lock};
+
 /// How often (in frames) the receiver count is refreshed.
 const COUNT_EVERY: u32 = 30;
 pub const FOURCC_RGBA: u32 = u32::from_le_bytes(*b"RGBA");
@@ -213,53 +206,14 @@ impl Api {
     }
 }
 
-struct Frame {
-    w: u32,
-    h: u32,
-    rgba: Vec<u8>,
-}
-
-struct Source {
-    /// The output's id in the frontend's outputs list.
-    id: String,
-    /// The name receivers see.
-    name: String,
-    frame: Arc<Mutex<Option<Arc<Frame>>>>,
-    stop: Arc<AtomicBool>,
-    connections: Arc<AtomicI32>,
-    thread: JoinHandle<()>,
-}
-
 static API: OnceLock<Result<Api, String>> = OnceLock::new();
-static SOURCES_RUNNING: Mutex<Vec<Source>> = Mutex::new(Vec::new());
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+static SENDERS: Senders = Senders::new("NDI");
 
 fn api() -> Result<&'static Api, String> {
     API.get_or_init(Api::load).as_ref().map_err(Clone::clone)
 }
 
-/// Checks a frame from the frontend: a sane size and exactly `w*h*4` bytes.
-pub fn check_frame(w: u32, h: u32, len: usize) -> Result<(), String> {
-    if w == 0 || h == 0 || w > MAX_W || h > MAX_H {
-        return Err(format!("bad frame size {w}x{h}"));
-    }
-    let want = w as usize * h as usize * 4;
-    if len != want {
-        return Err(format!("expected {want} bytes for {w}x{h}, got {len}"));
-    }
-    Ok(())
-}
-
-fn run(
-    api: &'static Api,
-    name: &str,
-    frame: Arc<Mutex<Option<Arc<Frame>>>>,
-    stop: Arc<AtomicBool>,
-    connections: Arc<AtomicI32>,
-) {
+fn run(api: &'static Api, name: &str, feed: &Feed) {
     let Ok(name) = CString::new(name) else {
         return;
     };
@@ -275,15 +229,10 @@ fn run(
         eprintln!("[ndi] could not create the sender {name:?}");
         return;
     }
-    let blank = Arc::new(Frame {
-        w: BLANK_W,
-        h: BLANK_H,
-        rgba: vec![0; BLANK_W as usize * BLANK_H as usize * 4],
-    });
+    let blank = Arc::new(Frame::blank());
     let mut n: u32 = 0;
-    while !stop.load(Ordering::Relaxed) {
-        // Clone the Arc so the frontend can swap in a new frame while this one is being sent.
-        let f = lock(&frame).clone().unwrap_or_else(|| blank.clone());
+    while !feed.stopped() {
+        let f = feed.current().unwrap_or_else(|| blank.clone());
         let video = VideoFrameV2 {
             xres: f.w as i32,
             yres: f.h as i32,
@@ -303,8 +252,7 @@ fn run(
         unsafe { (api.send_video_v2)(inst, &video) };
         if n.is_multiple_of(COUNT_EVERY) {
             // SAFETY: `inst` is a live sender; a zero timeout returns immediately.
-            let c = unsafe { (api.send_get_no_connections)(inst, 0) };
-            connections.store(c.max(0), Ordering::Relaxed);
+            feed.set_connections(unsafe { (api.send_get_no_connections)(inst, 0) });
         }
         n = n.wrapping_add(1);
     }
@@ -312,120 +260,28 @@ fn run(
     unsafe { (api.send_destroy)(inst) };
 }
 
-/// Makes the running senders match `want` (output id, source name): stops the ones no longer
-/// wanted or renamed, starts the new ones, and leaves the rest sending undisturbed.
+/// Makes the running NDI senders match `want` (output id, source name).
 pub fn set_sources(want: Vec<(String, String)>) -> Result<(), String> {
-    if want.len() > MAX_SOURCES {
-        return Err(format!(
-            "at most {MAX_SOURCES} NDI outputs can send at once"
-        ));
-    }
     if want.is_empty() {
         stop();
         return Ok(());
     }
     let api = api()?;
-    let gone: Vec<Source> = {
-        let mut running = lock(&SOURCES_RUNNING);
-        let (keep, gone): (Vec<Source>, Vec<Source>) = std::mem::take(&mut *running)
-            .into_iter()
-            .partition(|s| want.iter().any(|(id, name)| *id == s.id && *name == s.name));
-        *running = keep;
-        for (id, name) in &want {
-            if running.iter().any(|s| s.id == *id) {
-                continue;
-            }
-            let frame = Arc::new(Mutex::new(None));
-            let stop = Arc::new(AtomicBool::new(false));
-            let connections = Arc::new(AtomicI32::new(0));
-            let (f, st, c, n) = (
-                frame.clone(),
-                stop.clone(),
-                connections.clone(),
-                name.clone(),
-            );
-            let thread = std::thread::Builder::new()
-                .name(format!("ndi-{id}"))
-                .spawn(move || run(api, &n, f, st, c))
-                .map_err(|e| e.to_string())?;
-            running.push(Source {
-                id: id.clone(),
-                name: name.clone(),
-                frame,
-                stop,
-                connections,
-                thread,
-            });
-        }
-        gone
-    };
-    // Joined outside the lock: a sender can take a moment to finish its last frame.
-    for s in &gone {
-        s.stop.store(true, Ordering::Relaxed);
-    }
-    for s in gone {
-        let _ = s.thread.join();
-    }
-    Ok(())
+    SENDERS.set(want, move |name, feed| run(api, &name, &feed))
 }
 
-/// Stops every source; receivers drop them within a few seconds.
+/// Stops every NDI source.
 pub fn stop() {
-    let sources = std::mem::take(&mut *lock(&SOURCES_RUNNING));
-    for s in &sources {
-        s.stop.store(true, Ordering::Relaxed);
-    }
-    for s in sources {
-        let _ = s.thread.join();
-    }
+    SENDERS.stop();
 }
 
-/// Hands a new picture to an output's sender. Ignored when that sender isn't running (a frame
-/// can still be in flight when the operator switches it off).
+/// Hands a new picture to an NDI output's sender.
 pub fn set_frame(source: &str, w: u32, h: u32, rgba: Vec<u8>) -> Result<(), String> {
-    check_frame(w, h, rgba.len())?;
-    let running = lock(&SOURCES_RUNNING);
-    if let Some(s) = running.iter().find(|s| s.id == source) {
-        *lock(&s.frame) = Some(Arc::new(Frame { w, h, rgba }));
-    }
-    Ok(())
-}
-
-#[derive(Serialize)]
-pub struct SourceStatus {
-    pub id: String,
-    pub name: String,
-    pub connections: i32,
-}
-
-#[derive(Serialize)]
-pub struct Status {
-    pub available: bool,
-    pub error: Option<String>,
-    pub running: bool,
-    /// Receivers connected, summed over all sources.
-    pub connections: i32,
-    pub sources: Vec<SourceStatus>,
+    SENDERS.set_frame(source, w, h, rgba)
 }
 
 pub fn status() -> Status {
-    let api = api();
-    let running = lock(&SOURCES_RUNNING);
-    let sources: Vec<SourceStatus> = running
-        .iter()
-        .map(|s| SourceStatus {
-            id: s.id.clone(),
-            name: s.name.clone(),
-            connections: s.connections.load(Ordering::Relaxed),
-        })
-        .collect();
-    Status {
-        available: api.is_ok(),
-        error: api.err(),
-        running: !running.is_empty(),
-        connections: sources.iter().map(|s| s.connections).sum(),
-        sources,
-    }
+    SENDERS.status(api().map(|_| ()))
 }
 
 // ---------------------------------------------------------------- receiving (inputs)
@@ -469,10 +325,7 @@ pub fn find_sources() -> Result<Vec<String>, String> {
     }
     // SAFETY: as above, `list` points to `n` sources.
     let sources = unsafe { std::slice::from_raw_parts(list, n as usize) };
-    let ours: Vec<String> = lock(&SOURCES_RUNNING)
-        .iter()
-        .map(|s| s.name.clone())
-        .collect();
+    let ours = SENDERS.names();
     let mut names: Vec<String> = sources
         .iter()
         .filter(|s| !s.p_ndi_name.is_null())
@@ -592,22 +445,5 @@ mod tests {
             runtime_candidates(Some(OsString::new())).len(),
             DEFAULT_PATHS.len()
         );
-    }
-
-    #[test]
-    fn frame_checks() {
-        assert!(check_frame(1920, 1080, 1920 * 1080 * 4).is_ok());
-        assert!(check_frame(2, 2, 16).is_ok());
-        assert!(check_frame(2, 2, 15).is_err());
-        assert!(check_frame(7680, 4320, 7680 * 4320 * 4).is_err());
-        assert!(check_frame(0, 2, 0).is_err());
-    }
-
-    #[test]
-    fn too_many_sources_are_refused() {
-        let want = (0..=MAX_SOURCES)
-            .map(|i| (i.to_string(), format!("S{i}")))
-            .collect();
-        assert!(set_sources(want).is_err());
     }
 }

@@ -8,7 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "postinstall": "node scripts/fetch-omt.mjs",
+    "fetch-omt": "node scripts/fetch-omt.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

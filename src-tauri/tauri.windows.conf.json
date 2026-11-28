@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "omt/windows/libomt.dll": "libomt.dll",
+      "omt/windows/libvmx.dll": "libvmx.dll"
+    }
+  }
+}
