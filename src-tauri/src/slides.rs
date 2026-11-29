@@ -120,6 +120,36 @@ end run
     else {
         return Err("Slides as pictures needs Keynote (free from the App Store). Import it as text instead.".into());
     };
+    // Keynote sometimes quits in the middle (seen with Keynote 15.2 right after an update):
+    // the script then fails with "connection is invalid" (-609) or "application isn't running"
+    // (-600). It is started again and asked once more.
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match keynote_export(&script(id), id, was_running, deck, out) {
+            Err(e) if tries < 2 && (e.contains("-609") || e.contains("-600")) => {
+                let _ = std::fs::remove_dir_all(out);
+                std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+                continue;
+            }
+            Err(e) if e.contains("-609") || e.contains("-600") => {
+                return Err("Keynote quit while exporting the slides, twice. Open Keynote once and close any welcome or sign-in window, then import again (or import as text).".into());
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Runs the export script once, starting Keynote hidden first unless it `was_running` before the
+/// import; quits it again afterwards when it was started only for this.
+#[cfg(target_os = "macos")]
+fn keynote_export(
+    script: &str,
+    id: &str,
+    was_running: bool,
+    deck: &Path,
+    out: &Path,
+) -> Result<(), String> {
     if !was_running {
         // -g: don't bring it to the front; -j: start it hidden (no window, nothing comes forward).
         let started = Command::new("open")
@@ -138,7 +168,7 @@ end run
     }
     let res = Command::new("osascript")
         .arg("-e")
-        .arg(script(id))
+        .arg(script)
         .arg(deck)
         .arg(out)
         .output()
