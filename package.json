@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "vitest run",
     "postinstall": "node scripts/fetch-omt.mjs",
-    "fetch-omt": "node scripts/fetch-omt.mjs"
+    "fetch-omt": "node scripts/fetch-omt.mjs",
+    "set-version": "node scripts/set-version.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

@@ -13,6 +13,7 @@ mod shared;
 mod slides;
 mod storage;
 mod stream;
+mod update;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -1273,6 +1274,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             "Keyboard Shortcuts",
             Some("CmdOrCtrl+/"),
         )?)
+        .separator()
+        .item(&item("check_updates", "Check for Updates…", None)?)
         .build()?;
 
     let mut menu = MenuBuilder::new(app);
@@ -1312,6 +1315,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Pending::default())
         .setup(|app| {
             let handle = app.handle();
             feeds::init(handle);
@@ -1358,6 +1363,8 @@ pub fn run() {
             bundle_export,
             bundle_import,
             take_opened_files,
+            update::update_check,
+            update::update_install,
             stream_frame,
             stream_start,
             stream_stop,

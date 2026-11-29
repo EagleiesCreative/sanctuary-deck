@@ -2,7 +2,12 @@
 #
 # - Every push to main: the installer is attached to the run (Actions tab ▸ the run ▸ Artifacts).
 # - Run it by hand any time: Actions ▸ "Windows installer" ▸ Run workflow.
-# - Push a version tag (e.g. v0.2.0): the installer is also attached to a GitHub release.
+# - Push a version tag (e.g. v0.2.0): the installer is signed for the in-app updater and
+#   published as a GitHub release with latest.json, which installed copies check
+#   (Help ▸ Check for Updates…). Set the version first: npm run set-version 0.2.0, commit,
+#   then git tag v0.2.0 && git push origin v0.2.0.
+#   Signing uses the TAURI_SIGNING_PRIVATE_KEY secret (the key is backed up in ~/.tauri on the
+#   Mac it was made on); without that same key, installed copies refuse the update.
 #
 # The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC";
 # click More info ▸ Run anyway.
@@ -85,7 +90,19 @@ jobs:
         run: npm ci
 
       - name: Build the installer
+        if: "!startsWith(github.ref, 'refs/tags/v')"
         run: npx tauri build --bundles nsis
+
+      - name: Build the signed installer (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.updater.conf.json
+
+      - name: Prepare the update files (version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/updater-manifest.mjs "${{ github.ref_name }}" "${{ github.repository }}"
 
       - name: Keep the installer with this run
         uses: actions/upload-artifact@v4
@@ -94,8 +111,9 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
-      - name: Attach to the release (version tags only)
+      - name: Publish the release (version tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/target/release/bundle/nsis/*-setup.exe
+          generate_release_notes: true
+          files: release/*

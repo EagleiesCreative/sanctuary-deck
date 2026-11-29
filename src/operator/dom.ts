@@ -52,7 +52,7 @@ export const SVG = {
 /** A short confirmation that fades by itself, so actions give feedback without a dialog. */
 let toastEl: HTMLElement | null = null;
 let toastTimer = 0;
-export function toast(text: string): void {
+export function toast(text: string, ms = 2200): void {
   if (!toastEl) {
     toastEl = document.createElement("div");
     toastEl.className = "toast";
@@ -62,7 +62,7 @@ export function toast(text: string): void {
   toastEl.textContent = text;
   toastEl.classList.add("show");
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl?.classList.remove("show"), 2200);
+  toastTimer = window.setTimeout(() => toastEl?.classList.remove("show"), ms);
 }
 
 /** One entry of a pull-down menu, or "sep" for a dividing line. A disabled entry is shown greyed out. */
