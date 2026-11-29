@@ -69,5 +69,7 @@ opt-level = 3
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+# No panic = "abort": WebKit errors (a picture or video request cancelled while its answer is
+# on the way) are Objective-C exceptions that wry catches, and catching needs unwinding; with
+# abort they crashed the app.
 strip = true
