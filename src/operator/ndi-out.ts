@@ -4,7 +4,7 @@ import { followClock, savedKeyColor } from "../shared/render";
 import { drawsMedia, frameRateOf, showsVideo, type OutputConfig } from "../shared/outputs";
 import { type Frame, type MediaClock } from "../shared/types";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { sendPicture } from "./frame-channel";
+import { pictureMessage, sendPicture, type PictureMessage } from "./frame-channel";
 import { toast } from "./dom";
 import { drawColor, openLive, webFeedImage, type Live } from "../shared/live";
 import { lib } from "./state";
@@ -29,6 +29,8 @@ interface Sender {
   busy: boolean;
   /** A newer frame arrived while sending; go again. */
   again: boolean;
+  /** The message pictures are read into and sent from, reused while the size stays. */
+  msg: PictureMessage | null;
 }
 
 const senders = new Map<string, Sender>();
@@ -213,22 +215,32 @@ async function draw(s: Sender, f: Frame): Promise<void> {
   if (L.lowerThird) drawLowerThirdOver(ctx, f, w, h);
 }
 
-async function send(s: Sender, ctx: CanvasRenderingContext2D): Promise<void> {
+/** Fresh canvases for a sender, and a redraw. */
+function remake(s: Sender): void {
+  const { width: w, height: h } = s.now.canvas;
+  s.now = canvas2d(w, h);
+  s.prev = canvas2d(w, h);
+  s.blend = canvas2d(w, h);
+  s.trans = null;
+  s.key = "";
+}
+
+async function send(s: Sender, ctx: CanvasRenderingContext2D, started: number): Promise<void> {
   const { width: w, height: h } = ctx.canvas;
-  let img: ImageData;
+  if (s.msg?.pixels.length !== w * h * 4) s.msg = pictureMessage(w, h);
   try {
-    img = ctx.getImageData(0, 0, w, h);
+    s.msg.pixels.set(ctx.getImageData(0, 0, w, h).data);
   } catch (err) {
     // A picture the canvas may not read back: leave pictures out of this output from now on.
     console.error("NDI: pictures left out", err);
     for (const k of images.keys()) images.set(k, Promise.resolve(null));
-    s.now = canvas2d(w, h);
-    s.key = "";
+    remake(s);
     return;
   }
   // The live stream's picture goes to the stream engine; every other one to its NDI or OMT sender.
   const transport = s.cfg.id === STREAM_ID ? "stream" : s.cfg.dest === "omt" ? "omt" : "ndi";
-  await sendPicture({ source: s.cfg.id, transport, w, h }, new Uint8Array(img.data.buffer));
+  const ms = Math.round((performance.now() - started) * 10) / 10;
+  await sendPicture({ source: s.cfg.id, transport, w, h, ms }, s.msg);
 }
 
 /** Brings one output up to date: redraws, blends a running transition, and sends. */
@@ -258,6 +270,7 @@ async function step(s: Sender): Promise<void> {
         s.key = key;
       }
       if (!changed && !live && !s.trans) break;
+      const started = performance.now();
       await draw(s, f);
       let out = s.now;
       if (s.trans) {
@@ -273,7 +286,7 @@ async function step(s: Sender): Promise<void> {
           out = s.blend;
         }
       }
-      await send(s, out);
+      await send(s, out, started);
     } while (s.again);
   } catch (err) {
     console.error("NDI frame not sent", err);
@@ -363,6 +376,7 @@ function syncSenders(): void {
       trans: null,
       busy: false,
       again: false,
+      msg: null,
     });
   }
   if (!senders.size) {

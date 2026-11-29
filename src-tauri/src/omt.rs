@@ -270,6 +270,11 @@ pub fn set_frame(source: &str, w: u32, h: u32, rgba: Vec<u8>) -> Result<(), Stri
     SENDERS.set_frame(source, w, h, rgba)
 }
 
+/// Notes how long the operator window took to draw one picture (shown in Preferences).
+pub fn note_draw(source: &str, ms: f32) {
+    SENDERS.note_draw(source, ms);
+}
+
 pub fn status() -> Status {
     SENDERS.status(api().map(|_| ()))
 }

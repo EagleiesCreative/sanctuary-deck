@@ -32,6 +32,9 @@ struct Header {
     transport: String,
     w: u32,
     h: u32,
+    /// How long drawing and reading back the picture took, in ms.
+    #[serde(default)]
+    ms: Option<f32>,
 }
 
 #[derive(Deserialize)]
@@ -73,6 +76,13 @@ fn parse(msg: &[u8]) -> Result<(Header, &[u8]), String> {
 fn deliver(msg: &[u8]) -> Result<(), String> {
     let (h, pixels) = parse(msg)?;
     let rgba = pixels.to_vec();
+    if let Some(ms) = h.ms {
+        match h.transport.as_str() {
+            "omt" => crate::omt::note_draw(&h.source, ms),
+            "ndi" | "" => crate::ndi::note_draw(&h.source, ms),
+            _ => {}
+        }
+    }
     match h.transport.as_str() {
         "stream" => crate::stream::set_frame(h.w, h.h, rgba),
         "omt" => crate::omt::set_frame(&h.source, h.w, h.h, rgba),

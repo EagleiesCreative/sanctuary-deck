@@ -43,7 +43,8 @@ interface NdiStatus {
   error: string | null;
   running: boolean;
   connections: number;
-  sources: { id: string; name: string; connections: number }[];
+  /** fps_in: new pictures a second from the operator window; draw_ms: time to draw one. */
+  sources: { id: string; name: string; connections: number; fps_in?: number; draw_ms?: number }[];
 }
 
 type GroupId = "audience" | "stage";
@@ -497,6 +498,14 @@ function ndiLine(o: OutputConfig): string {
     const src = st?.sources.find((x) => x.id === o.id);
     const n = src?.connections ?? 0;
     text = src ? `${label} live · ${n === 0 ? "waiting for receiver" : n === 1 ? "1 receiver connected" : `${n} receivers connected`}.` : `Starting ${label} sender…`;
+    // While something moves, how well drawing keeps up: below the frame rate, receivers see repeats.
+    if (src?.fps_in && src.fps_in >= 2) {
+      const rate = frameRateOf(o);
+      const want = rate.n / rate.d;
+      const ms = src.draw_ms ? `, ${Math.round(src.draw_ms)} ms each` : "";
+      text += ` Drawing ${src.fps_in.toFixed(1)} of ${want.toFixed(2)} fps${ms}.`;
+      if (src.fps_in < want * 0.9) text += " Can't keep up: try 1280 × 720 or close other apps.";
+    }
   }
   const video =
     o.view === "show" && (o.layers.media || o.layers.background)

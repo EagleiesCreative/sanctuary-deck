@@ -140,6 +140,41 @@ unsafe extern "system" {
 struct Slot {
     pic: Mutex<Option<Arc<Frame>>>,
     fresh: Condvar,
+    stats: Mutex<Stats>,
+}
+
+/// How the operator window keeps up, for Preferences: when its recent pictures arrived, and
+/// how long it took to draw and read back one (smoothed).
+#[derive(Default)]
+struct Stats {
+    arrivals: std::collections::VecDeque<Instant>,
+    draw_ms: f32,
+}
+
+/// Pictures that arrived within this long count towards the rate shown.
+const STATS_WINDOW: Duration = Duration::from_secs(2);
+
+impl Stats {
+    fn arrived(&mut self, now: Instant) {
+        self.arrivals.push_back(now);
+        self.trim(now);
+    }
+
+    fn trim(&mut self, now: Instant) {
+        while self
+            .arrivals
+            .front()
+            .is_some_and(|t| now.duration_since(*t) > STATS_WINDOW)
+        {
+            self.arrivals.pop_front();
+        }
+    }
+
+    /// New pictures per second over the last two seconds.
+    fn rate(&mut self, now: Instant) -> f32 {
+        self.trim(now);
+        self.arrivals.len() as f32 / STATS_WINDOW.as_secs_f32()
+    }
 }
 
 /// What a sender thread is given: the picture to send (swapped in by the frontend), a stop flag,
@@ -253,6 +288,10 @@ pub struct SourceStatus {
     pub id: String,
     pub name: String,
     pub connections: i32,
+    /// New pictures per second from the operator window, over the last two seconds.
+    pub fps_in: f32,
+    /// How long the operator window takes to draw and read back one picture, in ms.
+    pub draw_ms: f32,
 }
 
 #[derive(Serialize)]
@@ -355,9 +394,26 @@ impl Senders {
         let running = lock(&self.running);
         if let Some(s) = running.iter().find(|s| s.id == source) {
             *lock(&s.slot.pic) = Some(Arc::new(Frame { w, h, rgba }));
+            lock(&s.slot.stats).arrived(Instant::now());
             s.slot.fresh.notify_all();
         }
         Ok(())
+    }
+
+    /// Notes how long the operator window took to draw and read back a picture for `source`.
+    pub fn note_draw(&self, source: &str, ms: f32) {
+        if !ms.is_finite() || ms < 0.0 {
+            return;
+        }
+        let running = lock(&self.running);
+        if let Some(s) = running.iter().find(|s| s.id == source) {
+            let mut st = lock(&s.slot.stats);
+            st.draw_ms = if st.draw_ms == 0.0 {
+                ms
+            } else {
+                st.draw_ms * 0.9 + ms * 0.1
+            };
+        }
     }
 
     /// The names receivers see for the running sources.
@@ -370,10 +426,15 @@ impl Senders {
         let running = lock(&self.running);
         let sources: Vec<SourceStatus> = running
             .iter()
-            .map(|s| SourceStatus {
-                id: s.id.clone(),
-                name: s.name.clone(),
-                connections: s.connections.load(Ordering::Relaxed),
+            .map(|s| {
+                let mut stats = lock(&s.slot.stats);
+                SourceStatus {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                    connections: s.connections.load(Ordering::Relaxed),
+                    fps_in: stats.rate(Instant::now()),
+                    draw_ms: stats.draw_ms,
+                }
             })
             .collect();
         Status {
@@ -513,8 +574,11 @@ mod tests {
         assert!(s.set_frame("b", 2, 2, vec![0; 16]).is_ok());
         assert!(s.set_frame("gone", 2, 2, vec![0; 16]).is_ok());
         assert!(s.set_frame("b", 2, 2, vec![0; 15]).is_err());
+        s.note_draw("b", 12.0);
         let st = s.status(Ok(()));
         assert!(st.running && st.available);
+        assert_eq!(st.sources[0].fps_in, 0.5);
+        assert_eq!(st.sources[0].draw_ms, 12.0);
         s.stop();
         assert!(!s.status(Err("x".into())).running);
     }
