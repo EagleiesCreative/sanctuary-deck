@@ -1,13 +1,15 @@
 //! The network outputs' sender threads, shared by the NDI and OMT transports.
 //!
-//! Each output that is on has its own thread, which re-sends the latest picture at the
-//! transport's own pace (its frame rate, 29.97 fps unless chosen), so receivers see a steady stream while the operator window
-//! only hands over a picture when something changes. Only the thread body differs per
+//! Each output that is on has its own thread. A new picture from the operator window is sent
+//! the moment it arrives (at most twice a frame period), and the last one is repeated at the
+//! output's frame rate (29.97 fps unless chosen) while nothing changes, so receivers see a
+//! steady stream without a new picture waiting for the next tick of a fixed clock. Only the thread body differs per
 //! transport; starting, stopping and swapping pictures is the same.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -75,12 +77,19 @@ impl Frame {
     }
 }
 
+/// The latest picture of one output, and a signal for its sender thread when it changes.
+#[derive(Default)]
+struct Slot {
+    pic: Mutex<Option<Arc<Frame>>>,
+    fresh: Condvar,
+}
+
 /// What a sender thread is given: the picture to send (swapped in by the frontend), a stop flag,
 /// and where to report how many receivers are connected.
 pub struct Feed {
     /// Pictures per second to send at.
     pub rate: Rate,
-    frame: Arc<Mutex<Option<Arc<Frame>>>>,
+    slot: Arc<Slot>,
     stop: Arc<AtomicBool>,
     connections: Arc<AtomicI32>,
 }
@@ -90,10 +99,33 @@ impl Feed {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// The picture to send now. A clone of the Arc, so the frontend can swap in a new one while
-    /// this one is being sent.
-    pub fn current(&self) -> Option<Arc<Frame>> {
-        lock(&self.frame).clone()
+    /// Waits for the next picture to send, given the one sent last and when: a new picture as
+    /// soon as it arrives (but no sooner than half a frame after the last send, so the rate stays
+    /// bounded), otherwise the same one again a frame after the last send. `None` until the
+    /// operator window has sent a picture. A clone of the Arc, so the frontend can swap in a new
+    /// one while this one is being sent.
+    pub fn next(&self, last: Option<&Arc<Frame>>, sent: Instant) -> Option<Arc<Frame>> {
+        let period = self.rate.period();
+        let (soonest, repeat) = (sent + period / 2, sent + period);
+        let mut pic = lock(&self.slot.pic);
+        loop {
+            let now = Instant::now();
+            let new = match (pic.as_ref(), last) {
+                (Some(p), Some(l)) => !Arc::ptr_eq(p, l),
+                (Some(_), None) => true,
+                (None, _) => false,
+            };
+            if self.stopped() || now >= repeat || (new && now >= soonest) {
+                return pic.clone();
+            }
+            let until = if new { soonest } else { repeat };
+            pic = self
+                .slot
+                .fresh
+                .wait_timeout(pic, until - now)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
     }
 
     pub fn set_connections(&self, n: i32) {
@@ -107,7 +139,7 @@ struct Source {
     /// The name receivers see.
     name: String,
     rate: Rate,
-    frame: Arc<Mutex<Option<Arc<Frame>>>>,
+    slot: Arc<Slot>,
     stop: Arc<AtomicBool>,
     connections: Arc<AtomicI32>,
     thread: JoinHandle<()>,
@@ -189,12 +221,12 @@ impl Senders {
                 }
                 let feed = Feed {
                     rate,
-                    frame: Arc::new(Mutex::new(None)),
+                    slot: Arc::default(),
                     stop: Arc::new(AtomicBool::new(false)),
                     connections: Arc::new(AtomicI32::new(0)),
                 };
-                let (frame, stop, connections) = (
-                    feed.frame.clone(),
+                let (slot, stop, connections) = (
+                    feed.slot.clone(),
                     feed.stop.clone(),
                     feed.connections.clone(),
                 );
@@ -207,7 +239,7 @@ impl Senders {
                     id: id.clone(),
                     name: name.clone(),
                     rate,
-                    frame,
+                    slot,
                     stop,
                     connections,
                     thread,
@@ -232,7 +264,8 @@ impl Senders {
         check_frame(w, h, rgba.len())?;
         let running = lock(&self.running);
         if let Some(s) = running.iter().find(|s| s.id == source) {
-            *lock(&s.frame) = Some(Arc::new(Frame { w, h, rgba }));
+            *lock(&s.slot.pic) = Some(Arc::new(Frame { w, h, rgba }));
+            s.slot.fresh.notify_all();
         }
         Ok(())
     }
@@ -266,6 +299,7 @@ impl Senders {
 fn join(sources: Vec<Source>) {
     for s in &sources {
         s.stop.store(true, Ordering::Relaxed);
+        s.slot.fresh.notify_all();
     }
     for s in sources {
         let _ = s.thread.join();
@@ -314,6 +348,52 @@ mod tests {
         assert_eq!(Rate { n: 1000, d: 1 }.checked(), DEFAULT_RATE);
         let r: Spec = serde_json::from_str(r#"{"id":"a","name":"A"}"#).unwrap();
         assert_eq!(r.rate, DEFAULT_RATE);
+    }
+
+    #[test]
+    fn new_pictures_go_at_once_and_old_ones_repeat() {
+        let slot: Arc<Slot> = Arc::default();
+        let feed = Feed {
+            rate: Rate { n: 10, d: 1 },
+            slot: slot.clone(),
+            stop: Arc::default(),
+            connections: Arc::default(),
+        };
+        let pic = |n| {
+            Arc::new(Frame {
+                w: 1,
+                h: 1,
+                rgba: vec![n; 4],
+            })
+        };
+        // Nothing yet: the call gives up after a frame (100 ms).
+        let t = Instant::now();
+        assert!(feed.next(None, t).is_none());
+        assert!(t.elapsed() >= Duration::from_millis(100));
+        // A new picture arriving mid-frame goes at once, not at the next frame.
+        let a = pic(1);
+        *lock(&slot.pic) = Some(a.clone());
+        let sent = Instant::now();
+        let s2 = slot.clone();
+        let b = pic(2);
+        let b2 = b.clone();
+        let h = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            *lock(&s2.pic) = Some(b2);
+            s2.fresh.notify_all();
+        });
+        let got = feed.next(Some(&a), sent).unwrap();
+        let waited = sent.elapsed();
+        h.join().unwrap();
+        assert!(Arc::ptr_eq(&got, &b));
+        assert!(
+            waited >= Duration::from_millis(60) && waited < Duration::from_millis(95),
+            "{waited:?}"
+        );
+        // The same picture again waits a whole frame.
+        let sent = Instant::now();
+        assert!(Arc::ptr_eq(&feed.next(Some(&b), sent).unwrap(), &b));
+        assert!(sent.elapsed() >= Duration::from_millis(100));
     }
 
     /// A sender that idles until stopped.

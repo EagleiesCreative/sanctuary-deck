@@ -10,6 +10,7 @@
 use std::ffi::{CString, OsString, c_char, c_void};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use libloading::Library;
 
@@ -228,7 +229,9 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     let desc = SendCreate {
         name: name.as_ptr(),
         groups: std::ptr::null(),
-        clock_video: true,
+        // Feed::next paces the pictures and sends a new one at once; NDI's own clock would hold
+        // it until the next frame slot, up to a frame of extra delay.
+        clock_video: false,
         clock_audio: false,
     };
     // SAFETY: `desc` and `name` outlive the call; NDI copies the name.
@@ -242,8 +245,14 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     // Whether the picture being sent has see-through parts, worked out once per new picture.
     let mut last: Option<Arc<Frame>> = None;
     let mut fourcc = FOURCC_RGBA;
+    let mut sent = Instant::now()
+        .checked_sub(feed.rate.period())
+        .unwrap_or_else(Instant::now);
     while !feed.stopped() {
-        let f = feed.current().unwrap_or_else(|| blank.clone());
+        let f = feed
+            .next(last.as_ref(), sent)
+            .unwrap_or_else(|| blank.clone());
+        sent = Instant::now();
         if !last.as_ref().is_some_and(|l| Arc::ptr_eq(l, &f)) {
             fourcc = if is_opaque(&f.rgba) {
                 FOURCC_RGBX
@@ -267,7 +276,7 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
             timestamp: 0,
         };
         // SAFETY: `inst` is a live sender; `f` keeps the pixel buffer alive and unchanged until
-        // the synchronous call returns. With clock_video the call blocks to pace the output's frame rate.
+        // the synchronous call returns.
         unsafe { (api.send_video_v2)(inst, &video) };
         if n.is_multiple_of(COUNT_EVERY) {
             // SAFETY: `inst` is a live sender; a zero timeout returns immediately.

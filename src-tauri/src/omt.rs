@@ -36,8 +36,6 @@ const FRAME_VIDEO: c_int = 2;
 const CODEC_BGRA: c_int = 0x4152_4742;
 const FLAG_ALPHA: c_int = 2;
 const QUALITY_DEFAULT: c_int = 0;
-/// Lets the sender stamp frames itself and pace them at the frame rate.
-const TIMESTAMP_AUTO: i64 = -1;
 const MAX_STRING: usize = 1024;
 
 /// `OMTMediaFrame` from libomt.h. Zeroed before use, as the header asks.
@@ -200,17 +198,22 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     let mut bgra = Vec::new();
     let mut alpha = false;
     let start = Instant::now();
-    let tick = feed.rate.period();
+    let mut sent = start.checked_sub(feed.rate.period()).unwrap_or(start);
     let mut n: u32 = 0;
     while !feed.stopped() {
-        let f = feed.current().unwrap_or_else(|| blank.clone());
+        let f = feed
+            .next(last.as_ref(), sent)
+            .unwrap_or_else(|| blank.clone());
+        sent = Instant::now();
         if !last.as_ref().is_some_and(|l| Arc::ptr_eq(l, &f)) {
             alpha = to_bgra(&f.rgba, &mut bgra);
             last = Some(f.clone());
         }
         let video = MediaFrame {
             kind: FRAME_VIDEO,
-            timestamp: TIMESTAMP_AUTO,
+            // The real send time in 100 ns units: with automatic timestamps libomt spaces
+            // pictures a frame apart itself, which would hold back a new one.
+            timestamp: (sent.saturating_duration_since(start).as_nanos() / 100) as i64,
             codec: CODEC_BGRA,
             width: f.w as c_int,
             height: f.h as c_int,
@@ -238,12 +241,6 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
             feed.set_connections(receivers(unsafe { (api.send_connections)(inst) }));
         }
         n = n.wrapping_add(1);
-        // libomt paces automatic timestamps itself; this only keeps the loop from spinning
-        // should it ever return early (with no receivers, say).
-        let due = start + tick * n;
-        if let Some(wait) = due.checked_duration_since(Instant::now()) {
-            std::thread::sleep(wait);
-        }
     }
     // SAFETY: `inst` came from send_create and is not used after this.
     unsafe { (api.send_destroy)(inst) };
