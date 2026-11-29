@@ -198,22 +198,20 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     let mut bgra = Vec::new();
     let mut alpha = false;
     let start = Instant::now();
-    let mut sent = start.checked_sub(feed.rate.period()).unwrap_or(start);
+    let mut pacer = feed.pacer();
     let mut n: u32 = 0;
     while !feed.stopped() {
-        let f = feed
-            .next(last.as_ref(), sent)
-            .unwrap_or_else(|| blank.clone());
-        sent = Instant::now();
+        let (f, at) = feed.next(&mut pacer, last.as_ref());
+        let f = f.unwrap_or_else(|| blank.clone());
         if !last.as_ref().is_some_and(|l| Arc::ptr_eq(l, &f)) {
             alpha = to_bgra(&f.rgba, &mut bgra);
             last = Some(f.clone());
         }
         let video = MediaFrame {
             kind: FRAME_VIDEO,
-            // The real send time in 100 ns units: with automatic timestamps libomt spaces
-            // pictures a frame apart itself, which would hold back a new one.
-            timestamp: (sent.saturating_duration_since(start).as_nanos() / 100) as i64,
+            // The picture's slot on the grid in 100 ns units, evenly spaced for receivers: with
+            // automatic timestamps libomt would hold back a slide change to the next frame.
+            timestamp: (at.saturating_duration_since(start).as_nanos() / 100) as i64,
             codec: CODEC_BGRA,
             width: f.w as c_int,
             height: f.h as c_int,

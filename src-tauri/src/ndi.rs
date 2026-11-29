@@ -10,7 +10,6 @@
 use std::ffi::{CString, OsString, c_char, c_void};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 
 use libloading::Library;
 
@@ -229,8 +228,8 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     let desc = SendCreate {
         name: name.as_ptr(),
         groups: std::ptr::null(),
-        // Feed::next paces the pictures and sends a new one at once; NDI's own clock would hold
-        // it until the next frame slot, up to a frame of extra delay.
+        // Feed::next paces the pictures on a steady grid; NDI's own clock couldn't send a
+        // slide change ahead of its next slot.
         clock_video: false,
         clock_audio: false,
     };
@@ -245,14 +244,12 @@ fn run(api: &'static Api, name: &str, feed: &Feed) {
     // Whether the picture being sent has see-through parts, worked out once per new picture.
     let mut last: Option<Arc<Frame>> = None;
     let mut fourcc = FOURCC_RGBA;
-    let mut sent = Instant::now()
-        .checked_sub(feed.rate.period())
-        .unwrap_or_else(Instant::now);
+    let mut pacer = feed.pacer();
     while !feed.stopped() {
         let f = feed
-            .next(last.as_ref(), sent)
+            .next(&mut pacer, last.as_ref())
+            .0
             .unwrap_or_else(|| blank.clone());
-        sent = Instant::now();
         if !last.as_ref().is_some_and(|l| Arc::ptr_eq(l, &f)) {
             fourcc = if is_opaque(&f.rgba) {
                 FOURCC_RGBX

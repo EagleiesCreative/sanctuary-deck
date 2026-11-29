@@ -1,15 +1,16 @@
 //! The network outputs' sender threads, shared by the NDI and OMT transports.
 //!
-//! Each output that is on has its own thread. A new picture from the operator window is sent
-//! the moment it arrives (at most twice a frame period), and the last one is repeated at the
-//! output's frame rate (29.97 fps unless chosen) while nothing changes, so receivers see a
-//! steady stream without a new picture waiting for the next tick of a fixed clock. Only the thread body differs per
+//! Each output that is on has its own thread, which sends the latest picture on a steady grid
+//! at the output's frame rate (29.97 fps unless chosen), so receivers like vMix, which show one
+//! picture per frame, see smooth motion. The one exception is a new picture after a still
+//! stretch (a slide change): it goes at once and the grid restarts from it, so a cue doesn't
+//! wait for the next frame. Only the thread body differs per
 //! transport; starting, stopping and swapping pictures is the same.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +78,63 @@ impl Frame {
     }
 }
 
+/// How long before a picture is due the sender stops sleeping and spins: timer waits can wake
+/// a millisecond or two late, which would make the frame spacing uneven.
+const SPIN: Duration = Duration::from_millis(2);
+
+/// Frames without a new picture after which the output counts as still, so the next new one
+/// (a slide change) goes at once. Video, even 25 fps on a 29.97 output, never gaps this long.
+const STILL_FRAMES: u32 = 4;
+
+/// When a sender sends its pictures (see `Feed::next`).
+pub struct Pacer {
+    period: Duration,
+    /// When the next picture is due.
+    due: Instant,
+    /// When the last new (not repeated) picture went out.
+    last_new: Option<Instant>,
+}
+
+fn is_new(pic: Option<&Arc<Frame>>, last: Option<&Arc<Frame>>) -> bool {
+    match (pic, last) {
+        (Some(p), Some(l)) => !Arc::ptr_eq(p, l),
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// Asks Windows for 1 ms timer resolution while a sender runs; its default (about 15.6 ms)
+/// would make the frame times uneven. Timers elsewhere are fine already.
+struct FineTimer;
+
+impl FineTimer {
+    fn start() -> Self {
+        // SAFETY: plain winmm calls, balanced by timeEndPeriod in Drop.
+        #[cfg(windows)]
+        unsafe {
+            timeBeginPeriod(1);
+        }
+        FineTimer
+    }
+}
+
+impl Drop for FineTimer {
+    fn drop(&mut self) {
+        // SAFETY: balances the timeBeginPeriod in start.
+        #[cfg(windows)]
+        unsafe {
+            timeEndPeriod(1);
+        }
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "winmm")]
+unsafe extern "system" {
+    fn timeBeginPeriod(period: u32) -> u32;
+    fn timeEndPeriod(period: u32) -> u32;
+}
+
 /// The latest picture of one output, and a signal for its sender thread when it changes.
 #[derive(Default)]
 struct Slot {
@@ -99,33 +157,62 @@ impl Feed {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Waits for the next picture to send, given the one sent last and when: a new picture as
-    /// soon as it arrives (but no sooner than half a frame after the last send, so the rate stays
-    /// bounded), otherwise the same one again a frame after the last send. `None` until the
-    /// operator window has sent a picture. A clone of the Arc, so the frontend can swap in a new
-    /// one while this one is being sent.
-    pub fn next(&self, last: Option<&Arc<Frame>>, sent: Instant) -> Option<Arc<Frame>> {
-        let period = self.rate.period();
-        let (soonest, repeat) = (sent + period / 2, sent + period);
+    /// A pacer for this feed's frame rate, with the first picture due now.
+    pub fn pacer(&self) -> Pacer {
+        Pacer {
+            period: self.rate.period(),
+            due: Instant::now(),
+            last_new: None,
+        }
+    }
+
+    /// Waits for the next picture to send, given the one sent last, and returns it with the
+    /// moment it is for. Pictures go on a steady grid a frame apart: the latest one at each
+    /// slot, repeated while nothing changes. A new picture after a still stretch (none new for
+    /// `STILL_FRAMES` frames) goes at once and the grid restarts from it. `None` until the
+    /// operator window has sent a picture. A clone of the Arc, so the frontend can swap in a
+    /// new one while this one is being sent.
+    pub fn next(&self, p: &mut Pacer, last: Option<&Arc<Frame>>) -> (Option<Arc<Frame>>, Instant) {
         let mut pic = lock(&self.slot.pic);
         loop {
             let now = Instant::now();
-            let new = match (pic.as_ref(), last) {
-                (Some(p), Some(l)) => !Arc::ptr_eq(p, l),
-                (Some(_), None) => true,
-                (None, _) => false,
-            };
-            if self.stopped() || now >= repeat || (new && now >= soonest) {
-                return pic.clone();
+            if self.stopped() {
+                return (pic.clone(), now);
             }
-            let until = if new { soonest } else { repeat };
+            let still = p
+                .last_new
+                .is_none_or(|t| now >= t + p.period * STILL_FRAMES);
+            if still && is_new(pic.as_ref(), last) {
+                p.last_new = Some(now);
+                p.due = now + p.period;
+                return (pic.clone(), now);
+            }
+            if now + SPIN >= p.due {
+                break;
+            }
             pic = self
                 .slot
                 .fresh
-                .wait_timeout(pic, until - now)
+                .wait_timeout(pic, p.due - SPIN - now)
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
+        drop(pic);
+        while Instant::now() < p.due {
+            std::thread::yield_now();
+        }
+        let at = p.due;
+        let pic = lock(&self.slot.pic).clone();
+        if is_new(pic.as_ref(), last) {
+            p.last_new = Some(at);
+        }
+        p.due += p.period;
+        // Behind (a slow send, a sleeping computer): start the grid again from now.
+        let now = Instant::now();
+        if p.due <= now {
+            p.due = now + p.period;
+        }
+        (pic, at)
     }
 
     pub fn set_connections(&self, n: i32) {
@@ -233,7 +320,10 @@ impl Senders {
                 let (run, n) = (run.clone(), name.clone());
                 let thread = std::thread::Builder::new()
                     .name(format!("{}-{id}", self.label.to_lowercase()))
-                    .spawn(move || run(n, feed))
+                    .spawn(move || {
+                        let _timer = FineTimer::start();
+                        run(n, feed)
+                    })
                     .map_err(|e| e.to_string())?;
                 running.push(Source {
                     id: id.clone(),
@@ -351,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn new_pictures_go_at_once_and_old_ones_repeat() {
+    fn pictures_keep_a_steady_grid_but_cues_go_at_once() {
         let slot: Arc<Slot> = Arc::default();
         let feed = Feed {
             rate: Rate { n: 10, d: 1 },
@@ -366,34 +456,43 @@ mod tests {
                 rgba: vec![n; 4],
             })
         };
-        // Nothing yet: the call gives up after a frame (100 ms).
-        let t = Instant::now();
-        assert!(feed.next(None, t).is_none());
-        assert!(t.elapsed() >= Duration::from_millis(100));
-        // A new picture arriving mid-frame goes at once, not at the next frame.
+        let ms = |d: Duration| d.as_millis();
+        let mut p = feed.pacer();
+        // Nothing yet: the first slot is now, with nothing in it.
+        assert!(feed.next(&mut p, None).0.is_none());
+        // The first picture after a still stretch goes at once.
         let a = pic(1);
         *lock(&slot.pic) = Some(a.clone());
-        let sent = Instant::now();
+        let t0 = Instant::now();
+        let (got, at) = feed.next(&mut p, None);
+        assert!(Arc::ptr_eq(&got.unwrap(), &a));
+        assert!(ms(t0.elapsed()) < 20);
+        // Nothing new: the same picture a frame (100 ms) later, on the grid.
+        let (got, at1) = feed.next(&mut p, Some(&a));
+        assert!(Arc::ptr_eq(&got.unwrap(), &a));
+        assert_eq!(at1 - at, Duration::from_millis(100));
+        // Moving (a new picture soon after the last new one): it waits for its slot.
         let s2 = slot.clone();
         let b = pic(2);
         let b2 = b.clone();
         let h = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
+            std::thread::sleep(Duration::from_millis(30));
             *lock(&s2.pic) = Some(b2);
             s2.fresh.notify_all();
         });
-        let got = feed.next(Some(&a), sent).unwrap();
-        let waited = sent.elapsed();
+        let (got, at2) = feed.next(&mut p, Some(&a));
         h.join().unwrap();
-        assert!(Arc::ptr_eq(&got, &b));
-        assert!(
-            waited >= Duration::from_millis(60) && waited < Duration::from_millis(95),
-            "{waited:?}"
-        );
-        // The same picture again waits a whole frame.
-        let sent = Instant::now();
-        assert!(Arc::ptr_eq(&feed.next(Some(&b), sent).unwrap(), &b));
-        assert!(sent.elapsed() >= Duration::from_millis(100));
+        assert!(Arc::ptr_eq(&got.unwrap(), &b));
+        assert_eq!(at2 - at1, Duration::from_millis(100));
+        assert!(Instant::now() >= at2);
+        // Still again for a while, then a cue: at once.
+        std::thread::sleep(Duration::from_millis(450));
+        let c = pic(3);
+        *lock(&slot.pic) = Some(c.clone());
+        let t = Instant::now();
+        let (got, _) = feed.next(&mut p, Some(&b));
+        assert!(Arc::ptr_eq(&got.unwrap(), &c));
+        assert!(ms(t.elapsed()) < 20);
     }
 
     /// A sender that idles until stopped.
