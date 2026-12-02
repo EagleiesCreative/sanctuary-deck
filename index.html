@@ -260,6 +260,12 @@
                     </span>
                     <label class="sh-num"><input id="sh-rot" type="number" step="1" min="-360" max="360" aria-label="Rotation in degrees" /><small>Rotation °</small></label>
                   </div>
+                  <div class="sh-row" id="sh-var-row">
+                    <span>Variable</span>
+                    <input id="sh-var" class="sh-var" placeholder="None" spellcheck="false" autocomplete="off" aria-label="Variable name" title="A variable shows the playlist's value for its name (Playlist ▸ Variables…) on every slide that has it" />
+                    <select id="sh-var-pick" class="sh-var-pick" title="Use a variable that already exists" aria-label="Existing variables"></select>
+                    <button id="sh-var-all" type="button" class="btn sh-var-all" title="Put this box, as it is now, on every slide of this presentation">All slides</button>
+                  </div>
                   <label class="sh-row">Opacity <input id="sh-op" type="range" min="0" max="100" step="1" /><span id="sh-op-val" class="faint sh-val"></span></label>
                   <div class="sh-row"><label class="inline"><input id="sh-fill-on" type="checkbox" /> Fill</label><span class="grow"></span><input id="sh-fill" type="color" aria-label="Fill colour" /></div>
                   <div class="sh-row"><label class="inline"><input id="sh-stroke-on" type="checkbox" /> Stroke</label><span class="grow"></span><input id="sh-stroke-w" type="number" min="1" max="80" step="1" aria-label="Stroke width" title="Width" /><input id="sh-stroke" type="color" aria-label="Stroke colour" /></div>
@@ -748,6 +754,19 @@
         <div class="dlg-actions">
           <button type="button" id="svc-cancel" class="btn">Cancel</button>
           <button type="button" id="svc-save" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Playlist ▸ Variables… (src/operator/variables.ts). -->
+    <dialog id="var-dlg" class="dlg var-dlg" aria-labelledby="var-heading">
+      <form method="dialog" onsubmit="return false">
+        <h2 id="var-heading">Variables</h2>
+        <p id="var-sub" class="dlg-sub"></p>
+        <div id="var-list" class="var-list scroll"></div>
+        <div class="dlg-actions">
+          <button type="button" id="var-cancel" class="btn">Cancel</button>
+          <button type="button" id="var-save" class="btn primary">Save</button>
         </div>
       </form>
     </dialog>

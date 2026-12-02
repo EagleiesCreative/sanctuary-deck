@@ -86,8 +86,9 @@ export function shapeHtml(o: { kind?: ObjectKind; frame: BoxFrame; path?: string
 const KIND_NAMES: Record<ObjectKind, string> = { text: "Text", rect: "Rectangle", ellipse: "Ellipse", image: "Picture" };
 
 /** What the Objects list calls an object: its own name, else its words or file, else its kind. */
-export function objectName(b: Pick<TextBox, "kind" | "name" | "text" | "path">): string {
+export function objectName(b: Pick<TextBox, "kind" | "name" | "text" | "path" | "variable">): string {
   if (b.name) return b.name;
+  if (b.variable?.trim()) return `{${b.variable.trim()}}`;
   const kind = kindOf(b);
   if (kind === "text" && b.text.trim()) return b.text.trim().split("\n")[0].slice(0, 40);
   if (kind === "image" && b.path) return b.path.split(/[\\/]/).pop() ?? KIND_NAMES.image;

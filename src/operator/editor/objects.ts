@@ -7,8 +7,11 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { kindName, objectName } from "../../shared/objects";
-import type { BoxFrame, ObjectKind } from "../../shared/types";
-import { $, esc, IMAGE_EXT } from "../dom";
+import { uid } from "../../shared/store";
+import type { BoxFrame, ObjectKind, TextBox } from "../../shared/types";
+import { $, esc, IMAGE_EXT, toast } from "../dom";
+import { cleanVarName, varKey } from "../../shared/variables";
+import { lib } from "../state";
 import { intoMediaFolderOne } from "../media-folder";
 import { addPicture, addShape, arrange, boxFrame, duplicateObject, ed, extraBox, layerIds, MAIN, objKind, objLook, onObjectsChanged, selectBox, setBoxFrame, setObjLook } from "./editor";
 import { refreshEditor } from "./split";
@@ -58,6 +61,40 @@ function renderObjectList(): void {
     .join("");
 }
 
+// ---- variables
+
+/** Variable names in use anywhere (the library and this presentation), for the name suggestions. */
+function knownVariables(): string[] {
+  const seen = new Map<string, string>();
+  for (const song of [ed.draft, ...lib.songs])
+    for (const s of song.slides) for (const b of s.boxes ?? []) if (b.variable?.trim() && !seen.has(varKey(b.variable))) seen.set(varKey(b.variable), b.variable.trim());
+  for (const svc of lib.services) for (const k of Object.keys(svc.variables ?? {})) if (!seen.has(varKey(k))) seen.set(varKey(k), k);
+  return [...seen.values()].sort((a, c) => a.localeCompare(c));
+}
+
+/**
+ * Puts a copy of a box on every other slide of the presentation, on top. A slide that already has a
+ * box for the same variable (or with the same id) gets that box replaced, keeping its stacking place.
+ * Returns how many slides gained it.
+ */
+function copyToAllSlides(b: TextBox): number {
+  const key = b.variable?.trim() ? varKey(b.variable) : "";
+  let added = 0;
+  for (const s of ed.draft.slides) {
+    if (s.boxes?.includes(b)) continue;
+    const copy: TextBox = { ...(JSON.parse(JSON.stringify(b)) as TextBox), id: uid() };
+    const boxes = s.boxes ?? [];
+    const at = boxes.findIndex((o) => (key && o.variable && varKey(o.variable) === key) || o.id === b.id);
+    if (at >= 0) boxes[at] = copy;
+    else {
+      boxes.push(copy);
+      added++;
+    }
+    s.boxes = boxes;
+  }
+  return added;
+}
+
 // ---- Shape tab
 
 const inp = (id: string): HTMLInputElement => $<HTMLInputElement>(id);
@@ -79,6 +116,17 @@ function renderShapePanel(): void {
   name.disabled = isMain;
   if (document.activeElement !== name) name.value = isMain ? "Slide text" : (box?.name ?? "");
   name.placeholder = box ? objectName({ ...box, name: undefined }) : "";
+  // Only extra text boxes can stand for a variable.
+  const canVar = !isMain && kind === "text";
+  $("sh-var-row").hidden = !canVar;
+  if (canVar) {
+    setVal("sh-var", box?.variable ?? "");
+    ($("sh-var-all") as HTMLButtonElement).disabled = ed.draft.slides.length < 2;
+    const names = knownVariables();
+    const pick = $<HTMLSelectElement>("sh-var-pick");
+    pick.hidden = !names.length;
+    pick.innerHTML = `<option value="" disabled selected>Existing variables</option>${names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join("")}`;
+  }
   setVal("sh-x", pxX(fr.x));
   setVal("sh-y", pxY(fr.y));
   setVal("sh-w", pxX(fr.w));
@@ -300,6 +348,34 @@ export function initObjects(): void {
     if (v) b.name = v;
     else delete b.name;
     renderObjectList();
+  });
+  $<HTMLSelectElement>("sh-var-pick").addEventListener("change", (e) => {
+    const s = e.target as HTMLSelectElement;
+    if (!s.value) return;
+    inp("sh-var").value = s.value;
+    inp("sh-var").dispatchEvent(new Event("change"));
+  });
+  inp("sh-var").addEventListener("change", () => {
+    const b = extraBox(ed.selBox);
+    if (!b) return;
+    remember();
+    const v = cleanVarName(inp("sh-var").value);
+    if (v) {
+      b.variable = v;
+      // Join the words other boxes for this variable already have.
+      const key = varKey(v);
+      const other = ed.draft.slides.flatMap((s) => s.boxes ?? []).find((o) => o !== b && o.variable && varKey(o.variable) === key);
+      if (other) b.text = other.text;
+    } else delete b.variable;
+    refreshEditor();
+  });
+  $("sh-var-all").addEventListener("click", () => {
+    const b = extraBox(ed.selBox);
+    if (!b) return;
+    remember();
+    const n = copyToAllSlides(b);
+    refreshEditor();
+    toast(n ? `Put “${objectName(b)}” on ${n} more ${n === 1 ? "slide" : "slides"}` : "Every slide already has it");
   });
   for (const [id, field] of [
     ["sh-x", "x"],

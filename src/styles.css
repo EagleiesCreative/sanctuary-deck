@@ -2660,6 +2660,41 @@ body.dragging #app::after {
   font-size: 12px;
   color: var(--muted);
 }
+.var-dlg {
+  width: min(560px, calc(100vw - 32px));
+}
+.var-dlg .dlg-sub {
+  white-space: normal;
+}
+.var-list {
+  display: grid;
+  gap: 8px;
+  max-height: 55vh;
+}
+.var-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: start;
+  font-size: 12px;
+}
+.var-name {
+  padding-top: 4px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.var-val {
+  resize: none;
+  min-height: 24px;
+  font: inherit;
+}
+.var-uses {
+  grid-column: 2;
+  font-size: 11px;
+}
 .dlg-check {
   display: flex;
   flex-direction: row;
@@ -3419,6 +3454,27 @@ kbd {
   padding-top: 8px;
   border-top: 1px solid var(--border);
   font-size: 12px;
+}
+.sh-var {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+}
+.sh-var-pick {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  flex: none;
+}
+.sh-var-all {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+/* Variable boxes on the editor canvas get a dotted outline, so they read as placeholders. */
+.ed-box.is-var:not(.sel) {
+  outline: 1px dotted color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: -1px;
 }
 .sh-row input[type="range"] {
   flex: 1;

@@ -14,6 +14,7 @@ import { pickAndImport, importClipboard, importFolder, importPaths } from "./imp
 import { importBibleFile } from "./scripture";
 import { pickBundle } from "./bundle";
 import { checkForUpdates } from "./updates";
+import { openVariables } from "./variables";
 import { ui, openKeys, lib, persist } from "./state";
 import { next, prev, toggleBlackout, toggleClear, clearAll } from "./navigation";
 import { menuUndo } from "./editor/undo";
@@ -52,6 +53,7 @@ const MENU: Record<string, () => void> = {
   check_updates: () => void checkForUpdates(true),
   close_outputs: () => void closeOutputs(),
   edit_song: () => editSelected("edit"),
+  variables: () => openVariables(),
   remove_item: () => {
     if (ui.selected >= 0) void removeItem(ui.selected);
   },

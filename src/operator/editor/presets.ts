@@ -1,5 +1,6 @@
 import { applyTheme, fit, placeFrame, VALIGN } from "../../shared/render";
 import { uid } from "../../shared/store";
+import { setVariableBoxes, variableBoxes, variableLayoutKey } from "../../shared/variables";
 import { type BoxFrame, type Song, type TextPreset, type Theme, DEFAULT_BG } from "../../shared/types";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { frameFor, lib, persist } from "../state";
@@ -21,12 +22,20 @@ const sameFrame = (a: BoxFrame | undefined, b: BoxFrame | undefined): boolean =>
   !a || !b ? !a && !b : near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h);
 const copyFrame = (f: BoxFrame | undefined): BoxFrame | undefined => (f ? { x: f.x, y: f.y, w: f.w, h: f.h } : undefined);
 
-/** Gives a slide the preset's text position (or the standard one). */
+/** Gives a slide the preset's text position (or the standard one), and its variable boxes when it has some. */
 function placeLikePreset(s: Song["slides"][number], p: TextPreset): void {
   const f = copyFrame(p.frame);
   if (f) s.frame = f;
   else delete s.frame;
+  if (p.boxes?.length && variableLayoutKey(variableBoxes(s)) !== variableLayoutKey(p.boxes)) setVariableBoxes(s, p.boxes);
 }
+/** A slide's variable boxes as a preset keeps them. */
+const presetBoxes = (s: Song["slides"][number] | undefined): TextPreset["boxes"] => {
+  const boxes = s ? variableBoxes(s) : [];
+  return boxes.length ? (JSON.parse(JSON.stringify(boxes)) as NonNullable<TextPreset["boxes"]>) : undefined;
+};
+const sameBoxes = (s: Song["slides"][number] | undefined, p: TextPreset): boolean =>
+  variableLayoutKey(s ? variableBoxes(s) : []) === variableLayoutKey(p.boxes ?? []);
 /** State other modules change; a module-level `let` can't be reassigned from outside. */
 export const pst = {
   renamingPreset: "",
@@ -38,7 +47,7 @@ export function renderPresets(): void {
   const isMain = ed.selBox === MAIN;
   const activeId = isMain ? scopePresetId() : undefined;
   const active = presetById(activeId);
-  const modified = !!active && (!sameStyle(scopeTheme(), active.style) || !sameFrame(frameFor(ed.draft, sl), active.frame));
+  const modified = !!active && (!sameStyle(scopeTheme(), active.style) || !sameFrame(frameFor(ed.draft, sl), active.frame) || !sameBoxes(sl, active));
   $("pr-state").textContent = !isMain ? "Click a preset to style this box" : active ? `${active.name}${modified ? " · modified" : ""}` : "Custom style";
   $("pr-update").hidden = !active || !modified;
   const bg = sl?.bg ?? ed.draft.bg ?? DEFAULT_BG;
@@ -151,7 +160,9 @@ export function applyPreset(id: string): void {
 
 export function saveNewPreset(name: string): void {
   const frame = ed.selBox === MAIN ? copyFrame(curSlide()?.frame) : undefined;
-  const p: TextPreset = { id: uid(), name, style: { ...targetTheme() }, ...(frame ? { frame } : {}) };
+  // The slide's variable boxes (worship leader, copyright…) come along, so importing with this preset adds them.
+  const boxes = ed.selBox === MAIN ? presetBoxes(curSlide()) : undefined;
+  const p: TextPreset = { id: uid(), name, style: { ...targetTheme() }, ...(frame ? { frame } : {}), ...(boxes ? { boxes } : {}) };
   lib.presets.push(p);
   persist();
   applyPreset(p.id);
@@ -169,6 +180,9 @@ export function updateActivePreset(): void {
   const frame = copyFrame(sl?.frame);
   if (frame) p.frame = frame;
   else delete p.frame;
+  const boxes = presetBoxes(sl);
+  if (boxes) p.boxes = boxes;
+  else delete p.boxes;
   for (const song of [...lib.songs, ed.draft])
     for (const s of song.slides) if ((s.presetId ?? song.presetId) === p.id && s !== sl) placeLikePreset(s, p);
   if (ed.scope === "slide" && sl) for (const s of scopeSlides()) delete s.style;

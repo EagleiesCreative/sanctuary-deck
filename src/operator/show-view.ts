@@ -7,7 +7,8 @@ import { type Song, type Background, type Theme, DEFAULT_THEME, type BoxFrame, t
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { buildFrame } from "./frame";
 import { mediaFrame } from "./media-layer";
-import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths, frameFor } from "./state";
+import { itemSong, live, lib, ui, songOf, persist, themeFor, editable, liveSong, liveOnShown, localPath, mediaPaths, frameFor, shownVariables } from "./state";
+import { boxText } from "../shared/variables";
 import { $, plural, SVG, esc, tagColor } from "./dom";
 
 // ---------------------------------------------------------------- rendering
@@ -194,11 +195,12 @@ export function slideCard(song: Song, sl: Song["slides"][number], i: number, opt
     fr ? `inset:auto;left:${fr.x}%;top:${fr.y}%;width:${fr.w}%;height:${fr.h}%` : fallback;
   // Objects in stacking order: those under the main text, then those over it.
   // Pictures on playlist slides stay put; right-click one for more (slide-pictures.ts).
+  const vars = shownVariables();
   const objHtml = (sl.boxes ?? []).map((b, k) => {
     const movable = opts.item !== undefined && kindOf(b) === "image" ? `data-box="${k}" title="Right-click for more"` : "";
     if (kindOf(b) !== "text") return shapeHtml(b, (p) => convertFileSrc(localPath(p)), movable);
     const bt = { ...theme, ...(b.style ?? {}) };
-    return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]};${lookCss(b, "text", CQW)}"><div class="t" style="${textStyle(bt)}">${esc(b.text)}</div></div>`;
+    return `<div class="tb" style="${pos(b.frame)};align-items:${VALIGN[bt.valign]};${lookCss(b, "text", CQW)}"><div class="t" style="${textStyle(bt)}">${esc(boxText(b, vars))}</div></div>`;
   });
   const below = Math.max(0, sl.textBelow ?? 0);
   const underText = objHtml.slice(0, below).join("");

@@ -2,6 +2,7 @@
 // look (theme + text presets). These helpers are pure so they can be tested without Tauri; the
 // operator side (operator/sync.ts) does the writing and listening.
 import type { Library } from "./store";
+import { asVariables } from "./variables";
 import { DEFAULT_THEME, type Service, type Song, type TextPreset, type Theme } from "./types";
 
 export type ItemKind = "song" | "service" | "look";
@@ -54,6 +55,7 @@ export function asService(v: unknown, id: string): Service | null {
     name: v.name,
     date: typeof v.date === "string" ? v.date : undefined,
     items,
+    ...(asVariables(v.variables) ? { variables: asVariables(v.variables) } : {}),
     updatedAt: typeof v.updatedAt === "number" ? v.updatedAt : 0,
   };
 }
@@ -103,6 +105,8 @@ export function applyIncoming(lib: Shared, kind: ItemKind, id: string, json: str
       old.items.splice(0, old.items.length, ...svc.items);
       old.name = svc.name;
       old.date = svc.date;
+      if (svc.variables) old.variables = svc.variables;
+      else delete old.variables;
       old.updatedAt = svc.updatedAt;
     } else lib.services.push(svc);
     return true;

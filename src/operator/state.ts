@@ -64,6 +64,11 @@ export const localBg = <T extends { kind: string; path?: string }>(bg: T): T => 
 /** The running order the live item indexes into (the shown one, unless the operator switched services while live). */
 export const liveItems = (): PlaylistItem[] => (live.serviceId ? lib.services.find((s) => s.id === live.serviceId)?.items : undefined) ?? lib.playlist;
 /** True when nothing is live or the live item is in the service on show, so `live.item` indexes `lib.playlist`. */
+/** The variable values of the playlist on show (thumbnails, the editor). */
+export const shownVariables = (): Record<string, string> | undefined => lib.services.find((s) => s.items === lib.playlist)?.variables;
+/** The variable values of the live item's playlist (the outputs). */
+export const liveVariables = (): Record<string, string> | undefined =>
+  (live.serviceId ? lib.services.find((s) => s.id === live.serviceId)?.variables : undefined) ?? (liveItems() === lib.playlist ? shownVariables() : undefined);
 export const liveOnShown = (): boolean => live.item < 0 || liveItems() === lib.playlist;
 export const liveSong = (): Song | undefined => live.held ?? songOf(liveItems()[live.item]?.songId);
 export const songOf = (songId: string | undefined): Song | undefined => lib.songs.find((s) => s.id === songId);

@@ -86,4 +86,13 @@ describe("keys and conflict copies", () => {
     expect(c.at.getTime()).toBe(1795500000 * 1000);
     expect(describeCopy("a1 (1).json", 1795400000).machine).toBeNull();
   });
+  it("brings a playlist's variable values in from another computer, and clears them", () => {
+    const lib = library();
+    const items = lib.services[0].items;
+    expect(applyIncoming(lib, "service", "s1", JSON.stringify({ ...service("s1"), items: [], variables: { Leader: "Andi", bad: 2 } }))).toBe(true);
+    expect(lib.services[0].variables).toEqual({ Leader: "Andi" });
+    expect(lib.services[0].items).toBe(items);
+    applyIncoming(lib, "service", "s1", JSON.stringify(service("s1")));
+    expect(lib.services[0].variables).toBeUndefined();
+  });
 });

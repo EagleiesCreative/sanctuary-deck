@@ -99,6 +99,11 @@ export interface TextBox extends ObjectLook {
   style?: Partial<Theme>;
   /** Pictures: the file. */
   path?: string;
+  /**
+   * Text boxes: the variable it stands for ("Worship leader"). It shows the playlist's value for that
+   * name (Playlist ▸ Variables…), or its own text when the playlist has none.
+   */
+  variable?: string;
 }
 
 /** A slide object as the outputs get it: its text style already resolved. */
@@ -117,6 +122,8 @@ export interface TextPreset {
   style: Theme;
   /** Where the slide text sits (% of the slide); none = the standard place. Applying the preset moves it there. */
   frame?: BoxFrame;
+  /** Variable text boxes (worship leader, copyright…) that applying the preset, or importing with it, puts on each slide. */
+  boxes?: TextBox[];
 }
 
 /**
@@ -189,6 +196,8 @@ export interface Service {
   /** ISO date (yyyy-mm-dd), used to sort services and pick the next one. */
   date?: string;
   items: PlaylistItem[];
+  /** Values for the variable text boxes its slides use, by variable name (see shared/variables.ts). */
+  variables?: Record<string, string>;
   /** Epoch ms of the last change to its items or name. */
   updatedAt: number;
 }

@@ -5,7 +5,8 @@ import { type Countdown, type Frame, type NamedTimer, DEFAULT_BG } from "../shar
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { $ } from "./dom";
-import { itemSong, live, stepItem, ui, themeFor, lib, liveSong, liveOnShown, firstSong, localBg, localPath, frameFor } from "./state";
+import { itemSong, live, stepItem, ui, themeFor, lib, liveSong, liveOnShown, firstSong, localBg, localPath, frameFor, liveVariables } from "./state";
+import { boxText } from "../shared/variables";
 import { kindOf, lookOf } from "../shared/objects";
 import { scheduleNdi } from "./ndi-out";
 import { mediaFrame } from "./media-layer";
@@ -109,6 +110,7 @@ export function buildFrame(): Frame {
     live.videoPath = bg.path;
     live.videoStart = Date.now();
   }
+  const vars = liveVariables();
   return {
     songTitle: song?.title ?? "",
     label: slide?.label ?? "",
@@ -134,7 +136,7 @@ export function buildFrame(): Frame {
     boxes: (slide?.boxes ?? []).map((b) => ({
       ...lookOf(b),
       kind: kindOf(b),
-      text: b.text,
+      text: boxText(b, vars),
       frame: b.frame,
       theme: { ...themeFor(song, slide), ...(b.style ?? {}) },
       path: b.path ? localPath(b.path) : undefined,

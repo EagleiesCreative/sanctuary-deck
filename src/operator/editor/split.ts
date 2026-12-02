@@ -1,5 +1,6 @@
 import { mountBackground } from "../../shared/render";
 import { uid, parseLyrics, slidesToLyrics } from "../../shared/store";
+import { slideLayout } from "../../shared/variables";
 import { type Theme, type Background, type Song, DEFAULT_BG, type Slide, LYRICS_BG } from "../../shared/types";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { curSlide, edText, ed, clone, renderStrip, renderCanvas, MAIN, placeCaretAtEnd, edLyrics, blankSlide, type EdMode, cleanText, extraBox, scopeSlides, snapshotEditor } from "./editor";
@@ -37,7 +38,8 @@ export function splitSlide(): void {
   const at = caretOffset();
   const rest = sl.text.slice(at).replace(/^\s+/, "");
   sl.text = sl.text.slice(0, at).replace(/\s+$/, "");
-  ed.draft.slides.splice(ed.cur + 1, 0, { ...clone(sl), id: uid(), text: rest, boxes: undefined });
+  // The new slide keeps this one's layout: style, position and its other boxes (worship leader, copyright…).
+  ed.draft.slides.splice(ed.cur + 1, 0, { ...clone(sl), ...slideLayout(sl), id: uid(), text: rest });
   selectSlide(ed.cur + 1, false);
   edText.focus();
   const range = document.createRange();
@@ -106,18 +108,29 @@ export function selectSlide(i: number, focusText = true, mode: "one" | "toggle" 
   if (focusText) placeCaretAtEnd(edText);
 }
 
-/** Reflow text back into slides, keeping each slide's own formatting and picture by position. */
+/**
+ * Reflow text back into slides. Only the main text changes: each slide keeps its own formatting,
+ * picture and other boxes by position, and slides added at the end are laid out like the last one.
+ */
 export function lyricsToDraft(): void {
   const parsed = parseLyrics(edLyrics.value);
+  const last = ed.draft.slides[ed.draft.slides.length - 1];
   parsed.forEach((sl, i) => {
     const old = ed.draft.slides[i];
-    if (!old) return;
+    if (!old) {
+      Object.assign(sl, slideLayout(last));
+      return;
+    }
     if (old.style) sl.style = old.style;
     if (old.bg) sl.bg = old.bg;
     if (old.footer) sl.footer = old.footer;
     if (old.frame) sl.frame = old.frame;
     if (old.boxes) sl.boxes = old.boxes;
+    if (old.textBelow) sl.textBelow = old.textBelow;
+    if (old.textLook) sl.textLook = old.textLook;
     if (old.presetId) sl.presetId = old.presetId;
+    if (old.audio) sl.audio = old.audio;
+    if (old.media) sl.media = old.media;
   });
   ed.draft.slides = parsed.length ? parsed : [blankSlide()];
   ed.cur = Math.min(ed.cur, ed.draft.slides.length - 1);

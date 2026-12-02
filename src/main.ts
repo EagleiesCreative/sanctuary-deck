@@ -22,6 +22,7 @@ import { push } from "./operator/frame";
 import { LIVE_KEY, RESUME_MAX_AGE_MS, goLive } from "./operator/navigation";
 import { loadFonts } from "./operator/editor/fonts";
 import { initMenu } from "./operator/menu";
+import { initVariables } from "./operator/variables";
 import { initCountdowns, renderCountdowns } from "./operator/countdowns";
 import { initAudio } from "./operator/audio";
 import { initOverlays, renderOverlays } from "./operator/overlays";
@@ -54,6 +55,7 @@ initMacros();
 initMediaLayer();
 initPlayers();
 initServices();
+initVariables();
 initSyncUi();
 initMediaFolder(() => void checkMedia());
 

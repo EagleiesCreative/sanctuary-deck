@@ -5,6 +5,7 @@
 // directly; a blank line or "Insert slide break" splits a slide, Backspace at the start of a slide
 // joins it to the one before, and a slide can be dragged (by its header or its picture) to a new place. The hidden #ed-lyrics text is kept in step, since saving reads it.
 import { slidesToLyrics } from "../../shared/store";
+import { continuationSlide } from "../../shared/variables";
 import type { Slide } from "../../shared/types";
 import { $, esc, plural, tagColor } from "../dom";
 import { slideCard } from "../show-view";
@@ -95,7 +96,8 @@ function splitAt(i: number, at: number): void {
   remember();
   const rest = sl.text.slice(at).replace(/^\s+/, "");
   sl.text = sl.text.slice(0, at).replace(/\s+$/, "");
-  ed.draft.slides.splice(i + 1, 0, { id: crypto.randomUUID(), label: sl.label, text: rest });
+  // Only the words move: the new slide is laid out like this one, other boxes included.
+  ed.draft.slides.splice(i + 1, 0, continuationSlide(sl, sl.label, rest));
   renderReflowPreview();
   focusRow(i + 1, 0);
 }

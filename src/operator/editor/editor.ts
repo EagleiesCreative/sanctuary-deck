@@ -6,7 +6,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { localPath } from "../state";
 import { $, esc, tagColor } from "../dom";
 import { slideCard } from "../show-view";
-import { themeFor, frameFor } from "../state";
+import { themeFor, frameFor, shownVariables } from "../state";
+import { varKey, varValue } from "../../shared/variables";
 import { undoEdit, redoEdit, burst, remember } from "./undo";
 import { renderPresets } from "./presets";
 import { renderFormat } from "./fonts";
@@ -97,14 +98,25 @@ export function setBoxFrame(id: string, fr: BoxFrame): void {
     if (b) b.frame = fr;
   }
 }
-const boxText = (id: string): string => (id === MAIN ? curSlide()?.text : extraBox(id)?.text) ?? "";
+/** The playlist's value for a variable box, which the box shows instead of its own words. */
+export const boxVarValue = (id: string): string | undefined => {
+  const v = id === MAIN ? undefined : extraBox(id)?.variable;
+  return v ? varValue(shownVariables(), v) : undefined;
+};
+const boxText = (id: string): string => (id === MAIN ? curSlide()?.text : (boxVarValue(id) ?? extraBox(id)?.text)) ?? "";
 function setBoxText(id: string, text: string): void {
   const sl = curSlide();
   if (!sl) return;
   if (id === MAIN) sl.text = text;
   else {
     const b = extraBox(id);
-    if (b) b.text = text;
+    if (!b) return;
+    b.text = text;
+    // A variable's words are shared: every box for it in this presentation says the same.
+    if (b.variable?.trim()) {
+      const key = varKey(b.variable);
+      for (const s of ed.draft.slides) for (const o of s.boxes ?? []) if (o.variable && varKey(o.variable) === key) o.text = text;
+    }
   }
 }
 
@@ -360,6 +372,13 @@ export function renderCanvas(): void {
       if (img && img.getAttribute("src") !== url) img.src = url;
     }
     if (!r.text) continue;
+    // A variable with a value in the playlist shows that value; it's changed in Playlist ▸ Variables.
+    const isVar = !!extraBox(r.id)?.variable?.trim();
+    const locked = boxVarValue(r.id) !== undefined;
+    r.el.classList.toggle("is-var", isVar);
+    const editable = locked ? "false" : "plaintext-only";
+    if (r.text.contentEditable !== editable) r.text.contentEditable = editable;
+    r.el.title = locked ? `{${extraBox(r.id)!.variable!.trim()}}: set in Playlist ▸ Variables…` : "";
     const t = boxTheme(r.id);
     r.obj.style.alignItems = VALIGN[t.valign];
     applyTheme(r.text, t);

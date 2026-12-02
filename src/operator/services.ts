@@ -13,6 +13,7 @@ import { lib, persist, ui } from "./state";
 import { renderPlaylist, renderStack, renderNow } from "./show-view";
 import { addSection } from "./playlist";
 import { icon } from "../shared/icons";
+import { openVariables } from "./variables";
 
 const ACTIVE_KEY = "stagecast.service";
 let activeId = "";
@@ -157,6 +158,7 @@ function openMenu(anchor: HTMLElement = $("svc-pick")): void {
     `<div class="mp-sep"></div>
     <button data-act="svc-new">New playlist…</button>
     <button data-act="svc-rename">Rename or change date…</button>
+    <button data-act="svc-vars">Variables…</button>
     <button data-act="svc-export">Export as Sanctuary Bundle…</button>
     <button data-act="svc-delete"${lib.services.length < 2 ? " disabled" : ""}>Delete this playlist…</button>`;
   const r = anchor.getBoundingClientRect();
@@ -240,6 +242,7 @@ export function initServices(): void {
     if (b.dataset.act === "svc") switchService(b.dataset.id ?? "");
     else if (b.dataset.act === "svc-new") openDialog();
     else if (b.dataset.act === "svc-rename") openDialog(activeService());
+    else if (b.dataset.act === "svc-vars") openVariables();
     else if (b.dataset.act === "svc-export") {
       const svc = activeService();
       if (svc) void exportBundle({ kind: "playlist", serviceId: svc.id });

@@ -2,6 +2,7 @@ import { BUNDLE_EXT } from "../shared/bundle";
 import { importBundle } from "./bundle";
 import { dropTitleLine, parseLyrics, reflowLyrics, uid, titleFromText } from "../shared/store";
 import { type Slide, type Song, LYRICS_BG } from "../shared/types";
+import { setVariableBoxes } from "../shared/variables";
 import { readImage, readText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-dialog";
 import { $, esc, plural, toast, fileTitle, baseName, extOf, PPTX_EXT, TEXT_EXT, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT } from "./dom";
@@ -56,8 +57,15 @@ function loadImportChoice(): ImportChoice {
 }
 
 /** Lyrics split into slides the way the dialog's choice will split them. */
-function importSlides(text: string, lines: number): Slide[] {
-  return parseLyrics(lines > 0 ? reflowLyrics(text, lines) : text);
+function importSlides(text: string, lines: number, presetId = ""): Slide[] {
+  return withPresetBoxes(parseLyrics(lines > 0 ? reflowLyrics(text, lines) : text), presetId);
+}
+
+/** The words fill each slide's main text; the preset's variable boxes (worship leader, copyright…) go on every slide. */
+function withPresetBoxes(slides: Slide[], presetId: string): Slide[] {
+  const boxes = presetId ? lib.presets.find((p) => p.id === presetId)?.boxes : undefined;
+  if (boxes?.length) for (const sl of slides) setVariableBoxes(sl, boxes);
+  return slides;
 }
 
 /** Asks how to turn imported lyrics (or a PowerPoint deck, when `pptxSlides` is given) into presentations. Resolves null when cancelled. */
@@ -180,7 +188,7 @@ async function importTexts(raw: TextImport[], source: string): Promise<void> {
       kind: "song",
       title: (items.length === 1 && choice.title) || it.title || `Imported ${i + 1}`,
       author: "",
-      slides: importSlides(it.text, choice.lines),
+      slides: importSlides(it.text, choice.lines, choice.presetId),
       bg: { ...LYRICS_BG },
       ...(choice.presetId ? { presetId: choice.presetId } : {}),
       ...(folder ? { folder } : {}),
@@ -224,8 +232,8 @@ async function importPptxFile(path: string): Promise<void> {
     if (choice.pptxMode === "pictures") {
       toast(`Exporting the slides of “${title}”…`);
       slides = await pptxPictureSlides(path);
-    } else if (choice.lines === 0) slides = await pptxTextSlides(deck);
-    else slides = importSlides(text, choice.lines);
+    } else if (choice.lines === 0) slides = withPresetBoxes(await pptxTextSlides(deck), choice.presetId);
+    else slides = importSlides(text, choice.lines, choice.presetId);
     if (!slides.length) throw new Error("The deck has no slides with text. Try “Slides as pictures”.");
     const pictures = choice.pptxMode === "pictures";
     addImported(

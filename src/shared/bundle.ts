@@ -3,6 +3,7 @@
 // and reads the zip; this file decides what goes in (packBundle) and how it joins the library on
 // the other side (unpackBundle).
 
+import { asVariables } from "./variables";
 import { folderLeaf, folderParent, inFolder, songFolderNames, uid, type Library } from "./store";
 import type { Background, MediaItem, PlaylistItem, Song, TextPreset } from "./types";
 
@@ -28,7 +29,7 @@ export interface BundleManifest {
   presets: TextPreset[];
   /** Media library items the playlist's media and audio items come from. */
   media: MediaItem[];
-  playlist?: { name: string; date?: string; items: PlaylistItem[] };
+  playlist?: { name: string; date?: string; items: PlaylistItem[]; variables?: Record<string, string> };
 }
 
 export type BundleSelection = { kind: "songs"; ids: string[] } | { kind: "folder"; folder: string } | { kind: "playlist"; serviceId: string };
@@ -89,7 +90,7 @@ export function packBundle(lib: Library, sel: BundleSelection): { manifest: Bund
       const ids = new Set(svc.items.map((p) => p.songId).filter(Boolean));
       songs = lib.songs.filter((s) => ids.has(s.id));
       // Macros belong to each computer's own setup, so they stay behind.
-      playlist = { name: svc.name, date: svc.date, items: svc.items.map(({ macroId: _m, ...p }) => p) };
+      playlist = { name: svc.name, date: svc.date, items: svc.items.map(({ macroId: _m, ...p }) => p), ...(svc.variables ? { variables: { ...svc.variables } } : {}) };
       title = svc.name;
     }
   }
@@ -163,7 +164,7 @@ export function parseManifest(json: string): BundleManifest {
     folders: Array.isArray(m.folders) ? m.folders.filter((f): f is string => typeof f === "string" && !!f.trim()) : [],
     presets: Array.isArray(m.presets) ? m.presets.filter((p) => p && typeof p.id === "string" && p.style) : [],
     media: Array.isArray(m.media) ? m.media.filter((x) => x && typeof x.id === "string" && typeof x.path === "string") : [],
-    ...(m.playlist && Array.isArray(m.playlist.items) ? { playlist: { name: String(m.playlist.name || "Playlist"), date: m.playlist.date, items: m.playlist.items } } : {}),
+    ...(m.playlist && Array.isArray(m.playlist.items) ? { playlist: { name: String(m.playlist.name || "Playlist"), date: m.playlist.date, items: m.playlist.items, ...(asVariables(m.playlist.variables) ? { variables: asVariables(m.playlist.variables) } : {}) } } : {}),
   };
 }
 
@@ -240,6 +241,7 @@ export function unpackBundle(lib: Library, m: BundleManifest, files: Map<string,
       id: serviceId,
       name,
       date: m.playlist.date,
+      ...(m.playlist.variables ? { variables: { ...m.playlist.variables } } : {}),
       updatedAt: Date.now(),
       items: m.playlist.items
         .filter((p) => p.header || (p.songId && songIds.has(p.songId)))

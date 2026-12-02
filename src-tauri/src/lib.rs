@@ -1224,6 +1224,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             Some("CmdOrCtrl+E"),
         )?)
         .item(&item("remove_item", "Remove from Playlist", None)?)
+        .item(&item("variables", "Playlist Variables…", None)?)
         .build()?;
 
     let view = SubmenuBuilder::new(app, "View")
