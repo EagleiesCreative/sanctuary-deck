@@ -1,0 +1,133 @@
+{
+  "presets": [
+    {
+      "id": "lyrics",
+      "name": "Lyrics",
+      "style": {
+        "align": "center",
+        "bold": false,
+        "color": "#ffffff",
+        "font": "Segoe UI, Arial, sans-serif",
+        "italic": false,
+        "lineHeight": 1.18,
+        "outline": 0,
+        "outlineColor": "#000000",
+        "shadow": true,
+        "size": 14,
+        "tracking": 0,
+        "upper": false,
+        "valign": "middle"
+      }
+    },
+    {
+      "id": "lyrics-lower",
+      "name": "Lyrics Lower",
+      "style": {
+        "align": "center",
+        "bold": false,
+        "color": "#ffffff",
+        "font": "Segoe UI, Arial, sans-serif",
+        "italic": false,
+        "lineHeight": 1.18,
+        "outline": 0.25,
+        "outlineColor": "#000000",
+        "shadow": true,
+        "size": 8,
+        "tracking": 0,
+        "upper": false,
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "title",
+      "name": "Title",
+      "style": {
+        "align": "center",
+        "bold": true,
+        "color": "#ffffff",
+        "font": "Helvetica Neue, Helvetica, Arial, sans-serif",
+        "italic": false,
+        "lineHeight": 1.18,
+        "outline": 0,
+        "outlineColor": "#000000",
+        "shadow": true,
+        "size": 22,
+        "tracking": 0.04,
+        "upper": true,
+        "valign": "middle"
+      }
+    },
+    {
+      "id": "scripture",
+      "name": "Scripture",
+      "style": {
+        "align": "left",
+        "bold": false,
+        "color": "#ffffff",
+        "font": "Georgia, serif",
+        "italic": false,
+        "lineHeight": 1.35,
+        "outline": 0,
+        "outlineColor": "#000000",
+        "shadow": true,
+        "size": 9,
+        "tracking": 0,
+        "upper": false,
+        "valign": "middle"
+      }
+    },
+    {
+      "id": "captions",
+      "name": "Captions",
+      "style": {
+        "align": "center",
+        "bold": false,
+        "color": "#ffffff",
+        "font": "Segoe UI, Arial, sans-serif",
+        "italic": false,
+        "lineHeight": 1.18,
+        "outline": 0.3,
+        "outlineColor": "#000000",
+        "shadow": false,
+        "size": 6,
+        "tracking": 0,
+        "upper": false,
+        "valign": "bottom"
+      }
+    },
+    {
+      "id": "announcement",
+      "name": "Announcement",
+      "style": {
+        "align": "left",
+        "bold": false,
+        "color": "#ffffff",
+        "font": "Helvetica Neue, Helvetica, Arial, sans-serif",
+        "italic": false,
+        "lineHeight": 1.3,
+        "outline": 0,
+        "outlineColor": "#000000",
+        "shadow": true,
+        "size": 10,
+        "tracking": 0,
+        "upper": false,
+        "valign": "top"
+      }
+    }
+  ],
+  "theme": {
+    "align": "center",
+    "bold": false,
+    "color": "#ffffff",
+    "font": "Segoe UI, Arial, sans-serif",
+    "italic": false,
+    "lineHeight": 1.18,
+    "outline": 0,
+    "outlineColor": "#000000",
+    "shadow": true,
+    "size": 14,
+    "tracking": 0,
+    "upper": false,
+    "valign": "middle"
+  }
+}
